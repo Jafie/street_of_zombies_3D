@@ -1,0 +1,46 @@
+[package]
+name = "street_of_zombies_3d"
+version = "0.1.0"
+authors = ["Jafie"]
+description = "A 3D Gun-And-Run game against zombies, made with Bevy"
+repository = "https://github.com/Jafie/street_of_zombies_3D"
+license = "MIT"
+edition = "2021"
+# Required by Bevy 0.20
+rust-version = "1.97.1"
+publish = false
+
+# Bevy is too slow without optimizations to judge a 3D game, even in a debug build. The
+# dependencies are compiled only once, so optimize them fully.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+# For the CI, where every dependency is often compiled from scratch: fast to build, not to play
+[profile.ci]
+inherits = "dev"
+opt-level = 0
+debug = false
+
+[profile.ci.package."*"]
+opt-level = 0
+
+[profile.release]
+lto = "thin"
+
+# Small download for the web version: `cargo build --profile web --target wasm32-unknown-unknown`
+[profile.web]
+inherits = "release"
+lto = true
+opt-level = 'z'
+
+[dependencies]
+bevy = "0.20"
+rand = "0.8"
+
+# rand 0.8 (getrandom 0.2) and Bevy (getrandom 0.4) only get a web backend through these features.
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+getrandom_02 = { package = "getrandom", version = "0.2", features = ["js"] }
+getrandom_04 = { package = "getrandom", version = "0.4", features = ["wasm_js"] }

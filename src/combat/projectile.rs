@@ -1,0 +1,223 @@
+//! Projectiles: launching them, their range, and the damage they deal on contact.
+
+use bevy::prelude::*;
+
+use crate::combat::{Faction, Health, Hit, Weapon, WeaponStats};
+use crate::game::{despawn_on_restart, is_outside_arena, GameSet};
+use crate::math::{facing_rotation, ground_to_world, world_to_ground};
+use crate::model::ModelAssets;
+use crate::physics::{Hitbox, Movement};
+
+const PROJECTILE_HITBOX: Hitbox = Hitbox(Vec2::new(10., 10.));
+/// Height of the guns of the characters. Projectiles fly flat, so it is only visual.
+const PROJECTILE_HEIGHT: f32 = 45.0;
+/// Health points removed by a projectile
+const PROJECTILE_DAMAGE: u32 = 1;
+
+pub fn plugin(app: &mut App) {
+    app.add_systems(
+        Update,
+        (
+            despawn_spent_projectiles_system.in_set(GameSet::Behavior),
+            projectile_hit_system.in_set(GameSet::Collision),
+        ),
+    );
+}
+
+/// A projectile in flight, which disappears past its range
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct Projectile {
+    origin: Vec2,
+    range: f32,
+}
+
+impl Projectile {
+    pub fn new(origin: Vec2, range: f32) -> Self {
+        Projectile { origin, range }
+    }
+
+    /// True when the projectile went past its range, or is about to leave the play area
+    fn is_spent(&self, position: Vec2, direction: Vec2) -> bool {
+        self.origin.distance(position) > self.range || is_outside_arena(position + direction)
+    }
+}
+
+/// Pull the trigger of a weapon for this frame. When it fires, launch a projectile of the
+/// shooter's side from `position` towards `direction`.
+pub fn fire_weapon(
+    commands: &mut Commands,
+    models: &ModelAssets,
+    weapon: &mut Weapon,
+    delta_secs: f32,
+    faction: Faction,
+    position: Vec2,
+    direction: Vec2,
+) {
+    if weapon.try_fire(delta_secs) {
+        spawn_projectile(
+            commands,
+            models,
+            weapon.stats(),
+            faction,
+            position,
+            direction,
+        );
+    }
+}
+
+fn spawn_projectile(
+    commands: &mut Commands,
+    models: &ModelAssets,
+    stats: WeaponStats,
+    faction: Faction,
+    position: Vec2,
+    direction: Vec2,
+) {
+    commands
+        .spawn((
+            Transform::from_translation(ground_to_world(position, PROJECTILE_HEIGHT))
+                .with_rotation(facing_rotation(direction)),
+            Visibility::default(),
+            Projectile::new(position, stats.range),
+            Movement::new(stats.projectile_speed, direction),
+            PROJECTILE_HITBOX,
+            faction,
+            despawn_on_restart(),
+        ))
+        .with_children(|projectile| {
+            match faction {
+                Faction::Player => projectile.spawn(models.player_projectile()),
+                Faction::Ennemy => projectile.spawn(models.ennemy_projectile()),
+            };
+        });
+}
+
+/// Despawn the projectiles past their range or leaving the play area
+fn despawn_spent_projectiles_system(
+    mut commands: Commands,
+    query: Query<(Entity, &Projectile, &Movement, &Transform)>,
+) {
+    for (entity, projectile, movement, transform) in query.iter() {
+        if projectile.is_spent(world_to_ground(transform.translation), movement.direction()) {
+            commands.entity(entity).despawn();
+        }
+    }
+}
+
+/// Each projectile touching a living target of the other side damages it and disappears.
+/// A projectile hits a single target.
+fn projectile_hit_system(
+    mut commands: Commands,
+    projectiles: Query<(Entity, &Transform, &Hitbox, &Faction), With<Projectile>>,
+    mut targets: Query<(Entity, &Transform, &Hitbox, &Faction, &mut Health)>,
+    mut hits: MessageWriter<Hit>,
+) {
+    for (projectile_entity, projectile_transform, projectile_hitbox, projectile_faction) in
+        projectiles.iter()
+    {
+        let projectile_position = world_to_ground(projectile_transform.translation);
+
+        let touched_target = targets.iter_mut().find(
+            |(_, target_transform, target_hitbox, target_faction, health)| {
+                projectile_faction.is_hostile_to(**target_faction)
+                    && !health.is_dead()
+                    && projectile_hitbox.collides_with(
+                        projectile_position,
+                        target_hitbox,
+                        world_to_ground(target_transform.translation),
+                    )
+            },
+        );
+
+        if let Some((target_entity, _, _, _, mut health)) = touched_target {
+            health.take_damage(PROJECTILE_DAMAGE);
+            hits.write(Hit {
+                target: target_entity,
+                is_fatal: health.is_dead(),
+            });
+            commands.entity(projectile_entity).despawn();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::ecs::system::RunSystemOnce;
+
+    use super::*;
+
+    #[test]
+    fn projectile_out_of_range() {
+        let projectile = Projectile::new(Vec2::new(-400., 0.), 500.);
+
+        assert!(projectile.is_spent(Vec2::new(200., 0.), Vec2::X));
+    }
+
+    #[test]
+    fn projectile_still_in_range() {
+        let projectile = Projectile::new(Vec2::new(15., 20.), 500.);
+
+        assert!(!projectile.is_spent(Vec2::new(50., 20.), Vec2::X));
+    }
+
+    #[test]
+    fn projectile_leaving_arena_is_spent() {
+        let projectile = Projectile::new(Vec2::ZERO, 5000.);
+        let arena_edge = crate::game::clamp_to_arena(Vec2::new(5000., 0.));
+
+        assert!(projectile.is_spent(arena_edge, Vec2::X));
+        assert!(!projectile.is_spent(arena_edge, -Vec2::X));
+    }
+
+    /// A world with two targets of the `targets` side at the center, both touched by a projectile
+    /// of the player, after the hit
+    fn world_after_hit_on(targets: Faction) -> World {
+        let mut world = World::new();
+        world.init_resource::<Messages<Hit>>();
+        for _ in 0..2 {
+            world.spawn((
+                Transform::default(),
+                Hitbox(Vec2::splat(40.)),
+                targets,
+                Health::new(1),
+            ));
+        }
+        world.spawn((
+            Transform::default(),
+            PROJECTILE_HITBOX,
+            Faction::Player,
+            Projectile::new(Vec2::ZERO, 500.),
+        ));
+        world.run_system_once(projectile_hit_system).unwrap();
+        world
+    }
+
+    fn count_dead(world: &mut World) -> usize {
+        let mut query = world.query::<&Health>();
+        query.iter(world).filter(|health| health.is_dead()).count()
+    }
+
+    fn count_projectiles(world: &mut World) -> usize {
+        world.query::<&Projectile>().iter(world).count()
+    }
+
+    #[test]
+    fn projectile_hits_a_single_ennemy_and_disappears() {
+        let mut world = world_after_hit_on(Faction::Ennemy);
+
+        assert_eq!(count_dead(&mut world), 1);
+        assert_eq!(count_projectiles(&mut world), 0);
+        let mut hits = world.resource_mut::<Messages<Hit>>();
+        let hits: Vec<Hit> = hits.drain().collect();
+        assert_eq!(hits.len(), 1);
+        assert!(hits[0].is_fatal);
+    }
+
+    #[test]
+    fn projectile_goes_through_its_own_side() {
+        let mut world = world_after_hit_on(Faction::Player);
+
+        assert_eq!(count_dead(&mut world), 0);
+        assert_eq!(count_projectiles(&mut world), 1);
+    }
+}

@@ -1,0 +1,135 @@
+name: Build and deploy
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  # Allows to run it by hand from the Actions tab
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+permissions:
+  contents: read
+
+# A new push makes the previous run of the same branch useless
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Formatting and lints. The deployment does not wait for it: a new version of Rust can bring new
+  # lints.
+  lint:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Install dependencies for Linux
+      run: >
+        sudo apt-get update && sudo apt-get install --yes --no-install-recommends
+        libasound2-dev libudev-dev libx11-dev pkg-config libwayland-dev libxkbcommon-dev
+
+    - name: Update Rust
+      run: rustup update stable && rustup default stable && rustup component add rustfmt clippy
+
+    - uses: Swatinem/rust-cache@v2
+
+    - name: Check the formatting
+      run: cargo fmt --check
+
+    - name: Check the lints
+      run: cargo clippy --locked --profile ci --all-targets -- --deny warnings
+
+  # Desktop version, and the tests
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Install dependencies for Linux
+      run: >
+        sudo apt-get update && sudo apt-get install --yes --no-install-recommends
+        libasound2-dev libudev-dev libx11-dev pkg-config libwayland-dev libxkbcommon-dev
+
+    - name: Update Rust
+      run: rustup update stable && rustup default stable
+
+    - uses: Swatinem/rust-cache@v2
+
+    - name: Build
+      run: cargo build --locked --profile ci
+
+    - name: Run tests
+      run: cargo test --locked --profile ci
+
+  # Web version. It is built for the pull requests too, to know before the merge that it can be
+  # deployed.
+  build-web:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Update Rust, with the target for web assembly
+      run: rustup update stable && rustup default stable && rustup target add wasm32-unknown-unknown
+
+    - uses: Swatinem/rust-cache@v2
+
+    - name: Build
+      run: cargo build --locked --profile web --target wasm32-unknown-unknown
+
+    # The CLI must match the wasm-bindgen crate of Cargo.lock
+    - name: Install wasm-bindgen-cli matching Cargo.lock
+      run: |
+        version=$(cargo pkgid wasm-bindgen | sed 's/.*[@#]//')
+        if [ "$(wasm-bindgen --version 2>/dev/null)" != "wasm-bindgen $version" ]; then
+          cargo install wasm-bindgen-cli --version "$version" --locked --force
+        fi
+
+    # Without the names of the functions, only useful to debug, the file is half as big. GitHub
+    # refuses the files over 100 MB.
+    - name: Generate web bindings
+      run: >
+        wasm-bindgen --remove-name-section --out-dir dist/target --out-name wasm --target web --no-typescript
+        target/wasm32-unknown-unknown/web/street_of_zombies_3d.wasm
+
+    # The licenses have to come with every copy of the game
+    - name: Assemble site
+      run: |
+        cp index.html LICENSE Credits.txt dist/
+        cp -r assets dist/
+        python3 tools/third_party_licenses.py > dist/THIRD_PARTY_LICENSES.txt
+
+    - uses: actions/upload-artifact@v7
+      with:
+        name: web-version
+        path: dist
+        if-no-files-found: error
+        retention-days: 7
+
+  # Publishes the web version to the "web" branch, the GitHub Pages source. Only from main.
+  deploy-web:
+    needs: [ build, build-web ]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+    - uses: actions/download-artifact@v8
+      with:
+        name: web-version
+        path: dist
+
+    - name: Publish to the web branch
+      uses: peaceiris/actions-gh-pages@v4
+      with:
+        github_token: ${{ secrets.GITHUB_TOKEN }}
+        publish_branch: web
+        publish_dir: ./dist
+        force_orphan: true

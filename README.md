@@ -1,0 +1,93 @@
+# Street of Zombies 3D
+
+[![Build and deploy](https://github.com/Jafie/street_of_zombies_3D/actions/workflows/rust.yml/badge.svg)](https://github.com/Jafie/street_of_zombies_3D/actions/workflows/rust.yml)
+[![MIT license](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+The 3D version of [Street of Zombies](https://github.com/Jafie/street_of_zombies), a Gun-And-Run
+game written in [Rust](https://www.rust-lang.org/) with the [Bevy](https://bevyengine.org/) 0.20
+engine.
+
+![Screenshot](docs/screenshot.png)
+
+**[Play it in your browser](https://jafie.github.io/street_of_zombies_3D/)**
+
+## How to play
+
+| Key | Action |
+| --- | --- |
+| Arrow keys | Move |
+| Space | Fire (hold), reload (release) |
+| R | Restart after game over |
+| M, or click on the icon | Music on / off |
+
+Zombies climb out of the ground and shoot. The difficulty rises every 30 seconds, and the music with
+it. Step on the golden gun to get a machine gun for 10 seconds.
+
+## Build
+
+Needs Rust 1.97.1 or later, and a graphics card with Vulkan.
+
+```sh
+cargo run             # build and launch the game
+cargo test            # run all the tests, without a window
+cargo build --release # optimized build
+
+cargo fmt && cargo clippy --all-targets # to run before a commit
+```
+
+The first build compiles Bevy with optimizations and takes a few minutes. The next ones are fast.
+
+Web version (needs the `wasm32-unknown-unknown` target, and a `wasm-bindgen-cli` of the same version
+as `wasm-bindgen` in `Cargo.lock`):
+
+```sh
+cargo build --profile web --target wasm32-unknown-unknown
+wasm-bindgen --remove-name-section --out-dir dist/target --out-name wasm --target web --no-typescript target/wasm32-unknown-unknown/web/street_of_zombies_3d.wasm
+cp index.html LICENSE Credits.txt dist/ && cp -r assets dist/
+python tools/third_party_licenses.py > dist/THIRD_PARTY_LICENSES.txt
+python -m http.server -d dist 8080
+```
+
+## Continuous integration
+
+[rust.yml](.github/workflows/rust.yml) runs on every push to `main` and every pull request:
+
+- `lint` checks the formatting and the lints.
+- `build` builds the desktop version on Linux and runs the tests. It uses the `ci` profile, without
+  optimizations, to compile Bevy faster.
+- `build-web` builds the web version, and keeps it as the `web-version` artifact of the run.
+- `deploy-web`, only on `main` and once both builds have passed, publishes this artifact to the `web` branch,
+  which GitHub Pages serves. It **replaces** the branch each time: never commit to it by hand.
+
+`Cargo.lock` is tracked, so the CI builds with the same versions as you do. After a `cargo update`,
+commit it.
+
+## How it is made
+
+The code keeps the organization of the 2D game: one Bevy plugin per feature, systems ordered by
+`GameSet`, and the rules in plain methods covered by unit tests.
+
+- **The rules are played on the ground, in 2D.** Speeds, ranges, hitboxes and the arena are `Vec2`
+  in the units of the original game, so the balance is the same. `src/math.rs` is the only place that
+  converts between the ground `(x, y)` and the world `(x, height, -y)`.
+- **There is no model file.** Characters (`src/model`) and scenery (`src/scenery`) are assembled from
+  boxes and cones, sharing their meshes and materials.
+- **The scenery blocks nothing.** Whatever is inside the arena is flat or tiny; the rest is outside.
+- **`src/game/tests.rs` plays the game without a window**, to check that the systems work together.
+
+| Path | Content |
+| --- | --- |
+| `src/game` | Game state, order of the systems, arena, files to load |
+| `src/player`, `src/ennemy` | The characters and what drives them |
+| `src/combat`, `src/bonus`, `src/progression` | Weapons and health, machine gun bonus, score and difficulty |
+| `src/physics`, `src/math.rs` | Movement, hitboxes, ground / world conversions |
+| `src/model`, `src/animation.rs`, `src/scenery`, `src/camera.rs` | Everything 3D |
+| `src/hud`, `src/soundtrack` | Text over the game, layered music |
+
+## Credits
+
+The code is under the [MIT license](LICENSE). The fonts have their own licenses, see
+[Credits.txt](Credits.txt).
+
+The web version is published with the licenses of the libraries it contains, listed by
+`tools/third_party_licenses.py`. Do the same if you distribute the desktop version.
