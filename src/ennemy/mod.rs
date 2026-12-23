@@ -1,6 +1,8 @@
-//! The zombies: what they are made of, how they behave and when they appear.
+//! The zombies: what they are made of, how they behave, when they appear and how
+//! they die.
 
 mod ai;
+mod death;
 mod spawn;
 
 use bevy::prelude::*;
@@ -21,7 +23,7 @@ const ENNEMY_WEAPON: WeaponStats = WeaponStats::ZOMBIE_PISTOL;
 const ENNEMY_HIT_FLASH: HitFlash = HitFlash::RED;
 
 pub fn plugin(app: &mut App) {
-    app.add_plugins((ai::plugin, spawn::plugin));
+    app.add_plugins((ai::plugin, death::plugin, spawn::plugin));
 }
 
 /// Marks a zombie
@@ -29,7 +31,12 @@ pub fn plugin(app: &mut App) {
 pub struct Ennemy;
 
 /// Spawn a zombie wandering around `position`
-fn spawn_ennemy(commands: &mut Commands, models: &ModelAssets, position: Vec2, direction: Vec2) {
+pub fn spawn_ennemy(
+    commands: &mut Commands,
+    models: &ModelAssets,
+    position: Vec2,
+    direction: Vec2,
+) {
     commands
         .spawn((
             Ennemy,

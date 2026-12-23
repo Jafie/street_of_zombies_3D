@@ -9,10 +9,11 @@ use bevy::state::app::StatesPlugin;
 use bevy::time::TimeUpdateStrategy;
 
 use super::{gameplay_plugin, GameState};
-use crate::combat::{Faction, Health};
-use crate::ennemy::Ennemy;
+use crate::combat::{Faction, Health, Hit};
+use crate::ennemy::{spawn_ennemy, Ennemy};
 use crate::hud;
 use crate::math::{ground_to_world, world_to_ground};
+use crate::model::ModelAssets;
 use crate::physics::Hitbox;
 use crate::player::Player;
 use crate::progression::{PointValue, Score};
@@ -82,6 +83,33 @@ fn player(app: &mut App) -> Entity {
 
 fn position_of(app: &App, entity: Entity) -> Vec2 {
     world_to_ground(app.world().get::<Transform>(entity).unwrap().translation)
+}
+
+/// Spawn a zombie and kill it at once, with a hit going right
+fn kill_a_zombie(app: &mut App) -> Entity {
+    let world = app.world_mut();
+    let others: Vec<Entity> = world
+        .query_filtered::<Entity, With<Ennemy>>()
+        .iter(world)
+        .collect();
+    world.resource_scope(|world, models: Mut<ModelAssets>| {
+        spawn_ennemy(&mut world.commands(), &models, Vec2::ZERO, Vec2::Y);
+    });
+    world.flush();
+    let zombie = world
+        .query_filtered::<Entity, With<Ennemy>>()
+        .iter(world)
+        .find(|entity| !others.contains(entity))
+        .unwrap();
+
+    world.get_mut::<Health>(zombie).unwrap().take_damage(3);
+    world.write_message(Hit {
+        target: zombie,
+        direction: Vec2::X,
+        is_fatal: true,
+    });
+    run(app, 1);
+    zombie
 }
 
 /// True when a text is on the screen, hidden texts excluded
@@ -157,6 +185,50 @@ fn shooting_kills_and_scores() {
     assert!(app.world().get_entity(target).is_err());
     // 3 hits and a kill. A zombie appearing in the line of fire may add some.
     assert!(app.world().resource::<Score>().value() >= 3 * 50 + 4 * 50);
+}
+
+#[test]
+fn killed_zombie_falls_then_disappears() {
+    let mut app = started_game();
+    let material_count = app.world().resource::<Assets<StandardMaterial>>().len();
+    let zombie = kill_a_zombie(&mut app);
+
+    // Still shown, but out of the game: nothing can hit it again
+    assert!(app.world().get::<Children>(zombie).is_some());
+    assert!(app.world().get::<Ennemy>(zombie).is_none());
+    assert!(app.world().get::<Health>(zombie).is_none());
+    assert!(app.world().get::<Hitbox>(zombie).is_none());
+
+    run(&mut app, FRAMES_PER_SECOND / 2);
+    let transform = app.world().get::<Transform>(zombie).unwrap();
+    assert!(transform.translation.x > 0.);
+    assert!(transform.up().dot(Vec3::X) > 0.99);
+
+    // Fading out, with materials of its own
+    run(&mut app, FRAMES_PER_SECOND / 2);
+    let materials = app.world().resource::<Assets<StandardMaterial>>();
+    assert!(materials.len() > material_count);
+
+    run(&mut app, FRAMES_PER_SECOND);
+    assert!(app.world().get_entity(zombie).is_err());
+    let materials = app.world().resource::<Assets<StandardMaterial>>();
+    assert_eq!(materials.len(), material_count);
+}
+
+#[test]
+fn restart_removes_the_corpses() {
+    let mut app = started_game();
+    let player = player(&mut app);
+    app.world_mut()
+        .get_mut::<Health>(player)
+        .unwrap()
+        .take_damage(5);
+    run(&mut app, 2);
+    let zombie = kill_a_zombie(&mut app);
+
+    tap(&mut app, KeyCode::KeyR);
+
+    assert!(app.world().get_entity(zombie).is_err());
 }
 
 #[test]

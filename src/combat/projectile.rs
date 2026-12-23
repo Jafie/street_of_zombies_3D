@@ -108,12 +108,17 @@ fn despawn_spent_projectiles_system(
 /// A projectile hits a single target.
 fn projectile_hit_system(
     mut commands: Commands,
-    projectiles: Query<(Entity, &Transform, &Hitbox, &Faction), With<Projectile>>,
+    projectiles: Query<(Entity, &Transform, &Movement, &Hitbox, &Faction), With<Projectile>>,
     mut targets: Query<(Entity, &Transform, &Hitbox, &Faction, &mut Health)>,
     mut hits: MessageWriter<Hit>,
 ) {
-    for (projectile_entity, projectile_transform, projectile_hitbox, projectile_faction) in
-        projectiles.iter()
+    for (
+        projectile_entity,
+        projectile_transform,
+        movement,
+        projectile_hitbox,
+        projectile_faction,
+    ) in projectiles.iter()
     {
         let projectile_position = world_to_ground(projectile_transform.translation);
 
@@ -133,6 +138,7 @@ fn projectile_hit_system(
             health.take_damage(PROJECTILE_DAMAGE);
             hits.write(Hit {
                 target: target_entity,
+                direction: movement.direction(),
                 is_fatal: health.is_dead(),
             });
             commands.entity(projectile_entity).despawn();
@@ -187,6 +193,7 @@ mod tests {
             PROJECTILE_HITBOX,
             Faction::Player,
             Projectile::new(Vec2::ZERO, 500.),
+            Movement::new(1000., Vec2::X),
         ));
         world.run_system_once(projectile_hit_system).unwrap();
         world
@@ -211,6 +218,7 @@ mod tests {
         let hits: Vec<Hit> = hits.drain().collect();
         assert_eq!(hits.len(), 1);
         assert!(hits[0].is_fatal);
+        assert_eq!(hits[0].direction, Vec2::X);
     }
 
     #[test]

@@ -38,6 +38,8 @@ impl Faction {
 #[derive(Message, Debug, Clone, Copy)]
 pub struct Hit {
     pub target: Entity,
+    /// Where the attack was heading, on the ground
+    pub direction: Vec2,
     /// True when this hit killed the target
     pub is_fatal: bool,
 }
