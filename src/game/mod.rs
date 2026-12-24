@@ -19,7 +19,7 @@ use bevy::prelude::*;
 
 use crate::{
     animation, bonus, camera, combat, ennemy, hud, model, physics, player, progression, scenery,
-    soundtrack,
+    soundtrack, voices, volume,
 };
 
 /// Register the whole game: the shared wiring first, then every feature.
@@ -29,6 +29,8 @@ pub fn plugin(app: &mut App) {
         scenery::plugin,
         hud::plugin,
         soundtrack::plugin,
+        voices::plugin,
+        volume::plugin,
     ));
 }
 

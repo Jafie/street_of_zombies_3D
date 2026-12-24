@@ -2,13 +2,13 @@
 
 use std::time::Duration;
 
-use bevy::audio::AudioSource;
+use bevy::audio::{AudioSource, GlobalVolume};
 use bevy::input::keyboard::Key;
 use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 use bevy::time::TimeUpdateStrategy;
 
-use super::{gameplay_plugin, GameState};
+use super::{gameplay_plugin, GameAssets, GameState};
 use crate::combat::{Faction, Health, Hit};
 use crate::ennemy::{spawn_ennemy, Ennemy};
 use crate::hud;
@@ -17,7 +17,9 @@ use crate::model::ModelAssets;
 use crate::physics::Hitbox;
 use crate::player::Player;
 use crate::progression::{PointValue, Score};
-use crate::soundtrack::MusicSwitch;
+use crate::soundtrack::SoundSwitch;
+use crate::voices;
+use crate::volume::{self, GameVolume};
 
 const FRAME: Duration = Duration::from_millis(16);
 const FRAMES_PER_SECOND: usize = 60;
@@ -29,12 +31,13 @@ fn game() -> App {
         .init_asset::<Mesh>()
         .init_asset::<StandardMaterial>()
         .init_asset::<Font>()
+        .init_asset::<Image>()
         .init_asset::<AudioSource>()
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<ButtonInput<Key>>()
-        .init_resource::<MusicSwitch>()
+        .init_resource::<SoundSwitch>()
         .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME))
-        .add_plugins((gameplay_plugin, hud::plugin));
+        .add_plugins((gameplay_plugin, hud::plugin, voices::plugin, volume::plugin));
     app.update();
     app
 }
@@ -110,6 +113,38 @@ fn kill_a_zombie(app: &mut App) -> Entity {
     });
     run(app, 1);
     zombie
+}
+
+/// The materials of the model of an entity
+fn materials_of(app: &mut App, entity: Entity) -> Vec<AssetId<StandardMaterial>> {
+    let world = app.world_mut();
+    let mut children = world.query::<&Children>();
+    let mut parts = world.query::<&MeshMaterial3d<StandardMaterial>>();
+
+    children
+        .query(world)
+        .iter_descendants(entity)
+        .filter_map(|part| parts.get(world, part).ok())
+        .map(|material| material.id())
+        .collect()
+}
+
+/// The cries started since the last call. Nothing plays them in the tests, so they stay there.
+fn take_cries(app: &mut App) -> Vec<Handle<AudioSource>> {
+    let world = app.world_mut();
+    let cries: Vec<(Entity, Handle<AudioSource>)> = world
+        .query::<(Entity, &AudioPlayer)>()
+        .iter(world)
+        .map(|(entity, player)| (entity, player.0.clone()))
+        .collect();
+
+    cries
+        .into_iter()
+        .map(|(entity, sound)| {
+            world.despawn(entity);
+            sound
+        })
+        .collect()
 }
 
 /// True when a text is on the screen, hidden texts excluded
@@ -190,7 +225,11 @@ fn shooting_kills_and_scores() {
 #[test]
 fn killed_zombie_falls_then_disappears() {
     let mut app = started_game();
-    let material_count = app.world().resource::<Assets<StandardMaterial>>().len();
+    let shared_materials: Vec<_> = app
+        .world()
+        .resource::<Assets<StandardMaterial>>()
+        .ids()
+        .collect();
     let zombie = kill_a_zombie(&mut app);
 
     // Still shown, but out of the game: nothing can hit it again
@@ -206,13 +245,90 @@ fn killed_zombie_falls_then_disappears() {
 
     // Fading out, with materials of its own
     run(&mut app, FRAMES_PER_SECOND / 2);
-    let materials = app.world().resource::<Assets<StandardMaterial>>();
-    assert!(materials.len() > material_count);
+    let mut own_materials = materials_of(&mut app, zombie);
+    own_materials.retain(|material| !shared_materials.contains(material));
+    assert!(!own_materials.is_empty());
 
     run(&mut app, FRAMES_PER_SECOND);
     assert!(app.world().get_entity(zombie).is_err());
     let materials = app.world().resource::<Assets<StandardMaterial>>();
-    assert_eq!(materials.len(), material_count);
+    assert!(own_materials
+        .into_iter()
+        .all(|material| !materials.contains(material)));
+}
+
+#[test]
+fn characters_cry_when_hit() {
+    let mut app = started_game();
+    let player = player(&mut app);
+    let zombie = app.world_mut().spawn(Faction::Ennemy).id();
+    let mut cries_after_hit = |target: Entity| {
+        app.world_mut().write_message(Hit {
+            target,
+            direction: Vec2::X,
+            is_fatal: false,
+        });
+        // The second frame checks that a hit is heard only once
+        run(&mut app, 2);
+        take_cries(&mut app)
+    };
+
+    let player_cries = cries_after_hit(player);
+    let zombie_cries = cries_after_hit(zombie);
+
+    let assets = app.world().resource::<GameAssets>();
+    assert_eq!(player_cries, std::slice::from_ref(&assets.player_hit_sound));
+    assert_eq!(zombie_cries, std::slice::from_ref(&assets.zombie_hit_sound));
+}
+
+#[test]
+fn nothing_cries_while_the_sound_is_off() {
+    let mut app = started_game();
+    let toggle_sound = |app: &mut App| {
+        app.world_mut().resource_mut::<SoundSwitch>().toggle();
+    };
+
+    // Cuts the cry already started
+    kill_a_zombie(&mut app);
+    toggle_sound(&mut app);
+    run(&mut app, 1);
+    assert!(take_cries(&mut app).is_empty());
+
+    // Prevents the next ones, which are not heard late either
+    kill_a_zombie(&mut app);
+    toggle_sound(&mut app);
+    run(&mut app, 1);
+    assert!(take_cries(&mut app).is_empty());
+
+    kill_a_zombie(&mut app);
+    assert_eq!(take_cries(&mut app).len(), 1);
+}
+
+#[test]
+fn volume_applies_to_the_whole_game() {
+    let mut app = game();
+    let full = app.world().resource::<GlobalVolume>().volume;
+
+    app.world_mut().resource_mut::<GameVolume>().set(0.5);
+    run(&mut app, 1);
+    let lowered = app.world().resource::<GlobalVolume>().volume;
+    assert!(lowered.to_linear() > 0. && lowered.to_linear() < full.to_linear());
+
+    app.world_mut().resource_mut::<GameVolume>().set(0.);
+    run(&mut app, 1);
+    let silent = app.world().resource::<GlobalVolume>().volume;
+    assert_eq!(silent.to_linear(), 0.);
+}
+
+#[test]
+fn killed_zombie_is_heard_dying() {
+    let mut app = started_game();
+    kill_a_zombie(&mut app);
+
+    let cries = take_cries(&mut app);
+
+    let assets = app.world().resource::<GameAssets>();
+    assert_eq!(cries, std::slice::from_ref(&assets.zombie_death_sound));
 }
 
 #[test]

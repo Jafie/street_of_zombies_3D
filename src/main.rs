@@ -12,6 +12,8 @@ mod player;
 mod progression;
 mod scenery;
 mod soundtrack;
+mod voices;
+mod volume;
 
 use bevy::prelude::*;
 use bevy::render::settings::{Backends, RenderCreation, WgpuSettings};

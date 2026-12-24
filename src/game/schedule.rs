@@ -18,7 +18,8 @@ pub enum GameSet {
     Behavior,
     /// Detect contacts: projectile hits and bonus pick-ups
     Collision,
-    /// Apply the consequences of the contacts: score, hit flash, falling zombies and game over
+    /// Apply the consequences of the contacts: score, hit flash, cries, falling zombies and
+    /// game over
     Resolution,
     /// Despawn what died this frame
     Cleanup,

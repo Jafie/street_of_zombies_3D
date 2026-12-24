@@ -6,6 +6,8 @@ Font DejaVu Sans Bold (assets/fonts/DejaVuSans-Bold.ttf), used for the health he
 
 Soundtrack (assets/music): original music made for Street of Zombies, synthesized by tools/compose_soundtrack.py without any sample.
 
+Voices (assets/sounds): made for this game, synthesized by tools/compose_voices.py without any sample.
+
 3D models: made for this game, assembled in the code (src/model, src/scenery).
 
 Libraries: Bevy (https://bevyengine.org/, MIT or Apache-2.0) and others. The web version comes with their licenses, in THIRD_PARTY_LICENSES.txt

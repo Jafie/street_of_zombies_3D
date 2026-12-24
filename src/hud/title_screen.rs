@@ -28,7 +28,7 @@ const CONTROLS: [(&str, &str); 4] = [
     ("ARROW KEYS", "MOVE"),
     ("SPACE", "FIRE"),
     ("R", "RESTART AFTER GAME OVER"),
-    ("M", "MUSIC ON / OFF"),
+    ("M", "SOUND ON / OFF"),
 ];
 
 pub fn plugin(app: &mut App) {

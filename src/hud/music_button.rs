@@ -1,30 +1,27 @@
-//! The button that cuts the music, in the bottom right corner of the window. It is there on every
-//! screen, title screen included.
+//! The button that cuts the sound, music and cries, in the bottom right corner of the window. It is
+//! there on every screen, title screen included.
 
 use bevy::input::keyboard::Key;
 use bevy::prelude::*;
 
-use super::{text_font, ACCENT_COLOR};
+use super::{
+    text_font, volume_bar, ACCENT_COLOR, SOUND_CONTROL_BACKGROUND_COLOR, SOUND_CONTROL_HEIGHT,
+    SOUND_CONTROL_MARGIN, SOUND_CONTROL_Z_INDEX, SOUND_OFF_COLOR, SOUND_ON_COLOR,
+};
 use crate::game::{GameAssets, GameSet};
-use crate::soundtrack::MusicSwitch;
+use crate::soundtrack::SoundSwitch;
 
-/// Character typed to cut the music. Matched on what the key types and not on its position, which
+/// Character typed to cut the sound. Matched on what the key types and not on its position, which
 /// is not the same on every keyboard layout.
 const MUSIC_KEY: &str = "M";
 
-const BUTTON_HEIGHT: f32 = 31.0;
-/// Space between the button and the edges of the window
-const BUTTON_MARGIN: f32 = 4.0;
 const ICON_FONT_SIZE: f32 = 22.0;
 const LABEL_FONT_SIZE: f32 = 16.0;
-/// Size of the line crossing out the icon when the music is off
+/// Size of the line crossing out the icon when the sound is off
 const SLASH_SIZE: Vec2 = Vec2::new(28.0, 3.0);
 
 /// Drawn with the symbol font: the main font has no music note
 const ICON: &str = "♫";
-const BUTTON_BACKGROUND_COLOR: Color = Color::srgb(0.04, 0.04, 0.05);
-const MUSIC_ON_COLOR: Color = Color::WHITE;
-const MUSIC_OFF_COLOR: Color = Color::srgb(0.4, 0.4, 0.45);
 const SLASH_COLOR: Color = Color::srgb(0.92, 0.12, 0.18);
 const LABEL_COLOR: Color = Color::WHITE;
 
@@ -36,7 +33,7 @@ pub fn plugin(app: &mut App) {
                 toggle_music_on_key_system.in_set(GameSet::Input),
                 update_music_button_system
                     .in_set(GameSet::Presentation)
-                    .run_if(resource_changed::<MusicSwitch>),
+                    .run_if(resource_changed::<SoundSwitch>),
             ),
         );
 }
@@ -45,11 +42,11 @@ pub fn plugin(app: &mut App) {
 #[derive(Component)]
 struct MusicIcon;
 
-/// Marks the text telling how to turn the music off or on
+/// Marks the text telling how to turn the sound off or on
 #[derive(Component)]
 struct MusicLabel;
 
-/// Marks the line crossing out the music note, shown when the music is off
+/// Marks the line crossing out the music note, shown when the sound is off
 #[derive(Component)]
 struct MusicSlash;
 
@@ -58,9 +55,10 @@ fn spawn_music_button_system(mut commands: Commands, assets: Res<GameAssets>) {
         .spawn((
             Node {
                 position_type: PositionType::Absolute,
-                right: Val::Px(BUTTON_MARGIN),
-                bottom: Val::Px(BUTTON_MARGIN),
-                height: Val::Px(BUTTON_HEIGHT),
+                // On the left of the volume bar
+                right: Val::Px(2.0 * SOUND_CONTROL_MARGIN + volume_bar::PANEL_WIDTH),
+                bottom: Val::Px(SOUND_CONTROL_MARGIN),
+                height: Val::Px(SOUND_CONTROL_HEIGHT),
                 padding: UiRect::horizontal(Val::Px(10.0)),
                 border: UiRect::all(Val::Px(2.0)),
                 border_radius: BorderRadius::all(Val::Px(6.0)),
@@ -69,10 +67,9 @@ fn spawn_music_button_system(mut commands: Commands, assets: Res<GameAssets>) {
                 column_gap: Val::Px(10.0),
                 ..Default::default()
             },
-            BackgroundColor(BUTTON_BACKGROUND_COLOR),
+            BackgroundColor(SOUND_CONTROL_BACKGROUND_COLOR),
             BorderColor::all(ACCENT_COLOR),
-            // Over the title screen
-            GlobalZIndex(2),
+            SOUND_CONTROL_Z_INDEX,
         ))
         // Not a `Button` widget: once focused, it would also react to space, the fire key
         .observe(toggle_music_on_click)
@@ -88,7 +85,7 @@ fn spawn_music_button_system(mut commands: Commands, assets: Res<GameAssets>) {
                         MusicIcon,
                         Text::new(ICON),
                         text_font(&assets.symbol_font, ICON_FONT_SIZE),
-                        TextColor(MUSIC_ON_COLOR),
+                        TextColor(SOUND_ON_COLOR),
                     ));
                     icon.spawn((
                         MusicSlash,
@@ -112,7 +109,7 @@ fn spawn_music_button_system(mut commands: Commands, assets: Res<GameAssets>) {
         });
 }
 
-fn toggle_music_on_click(click: On<PointerClick>, mut music: ResMut<MusicSwitch>) {
+fn toggle_music_on_click(click: On<PointerClick>, mut music: ResMut<SoundSwitch>) {
     if click.button == PointerButton::Primary {
         music.toggle();
     }
@@ -120,7 +117,7 @@ fn toggle_music_on_click(click: On<PointerClick>, mut music: ResMut<MusicSwitch>
 
 fn toggle_music_on_key_system(
     keyboard_input: Res<ButtonInput<Key>>,
-    mut music: ResMut<MusicSwitch>,
+    mut music: ResMut<SoundSwitch>,
 ) {
     if keyboard_input.get_just_pressed().any(is_music_key) {
         music.toggle();
@@ -132,15 +129,15 @@ fn is_music_key(key: &Key) -> bool {
 }
 
 fn update_music_button_system(
-    music: Res<MusicSwitch>,
+    music: Res<SoundSwitch>,
     mut icon_color: Single<&mut TextColor, With<MusicIcon>>,
     mut slash: Single<&mut Visibility, With<MusicSlash>>,
     mut label: Single<&mut Text, With<MusicLabel>>,
 ) {
     let (color, slash_visibility) = if music.is_on() {
-        (MUSIC_ON_COLOR, Visibility::Hidden)
+        (SOUND_ON_COLOR, Visibility::Hidden)
     } else {
-        (MUSIC_OFF_COLOR, Visibility::Inherited)
+        (SOUND_OFF_COLOR, Visibility::Inherited)
     };
     icon_color.set_if_neq(TextColor(color));
     slash.set_if_neq(slash_visibility);

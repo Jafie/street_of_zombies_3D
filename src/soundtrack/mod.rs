@@ -16,7 +16,7 @@ const LAYERS_OUTSIDE_A_GAME: usize = 1;
 pub fn plugin(app: &mut App) {
     app.add_audio_source::<LayeredMusic>()
         .init_resource::<LayersPlaying>()
-        .init_resource::<MusicSwitch>()
+        .init_resource::<SoundSwitch>()
         .add_systems(
             Update,
             (
@@ -29,19 +29,19 @@ pub fn plugin(app: &mut App) {
         );
 }
 
-/// Whether the player wants music. Kept from one game to the next.
+/// Whether the player wants sound: the music and the cries. Kept from one game to the next.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
-pub struct MusicSwitch {
+pub struct SoundSwitch {
     is_on: bool,
 }
 
-impl Default for MusicSwitch {
+impl Default for SoundSwitch {
     fn default() -> Self {
-        MusicSwitch { is_on: true }
+        SoundSwitch { is_on: true }
     }
 }
 
-impl MusicSwitch {
+impl SoundSwitch {
     pub fn is_on(&self) -> bool {
         self.is_on
     }
@@ -93,7 +93,7 @@ fn update_tension_system(
 /// Pause or resume the music. Checked every frame rather than on change, because the switch can be
 /// used before the music is loaded.
 fn apply_music_switch_system(
-    music: Res<MusicSwitch>,
+    music: Res<SoundSwitch>,
     sinks: Query<&AudioSink, With<AudioPlayer<LayeredMusic>>>,
 ) {
     for sink in &sinks {
@@ -111,7 +111,7 @@ mod tests {
 
     #[test]
     fn music_switch_test() {
-        let mut music = MusicSwitch::default();
+        let mut music = SoundSwitch::default();
         assert!(music.is_on());
 
         music.toggle();

@@ -1,10 +1,11 @@
-//! The text over the game: the title screen, the scoreboard, the game over panel, and the button
-//! that cuts the music.
+//! What is shown over the game: the title screen, the scoreboard, the game over panel, and the
+//! controls of the sound.
 
 mod game_over;
 mod music_button;
 mod scoreboard;
 mod title_screen;
+mod volume_bar;
 
 use bevy::prelude::*;
 
@@ -18,12 +19,23 @@ const TITLE_SHADOW: TextShadow = TextShadow {
     color: Color::BLACK,
 };
 
+// Shared by the mute button and the volume bar, side by side in the bottom right corner
+const SOUND_CONTROL_HEIGHT: f32 = 31.0;
+/// Space around the controls of the sound
+const SOUND_CONTROL_MARGIN: f32 = 4.0;
+const SOUND_CONTROL_BACKGROUND_COLOR: Color = Color::srgb(0.04, 0.04, 0.05);
+/// Over the title screen
+const SOUND_CONTROL_Z_INDEX: GlobalZIndex = GlobalZIndex(2);
+const SOUND_ON_COLOR: Color = Color::WHITE;
+const SOUND_OFF_COLOR: Color = Color::srgb(0.4, 0.4, 0.45);
+
 pub fn plugin(app: &mut App) {
     app.add_plugins((
         title_screen::plugin,
         scoreboard::plugin,
         game_over::plugin,
         music_button::plugin,
+        volume_bar::plugin,
     ));
 }
 

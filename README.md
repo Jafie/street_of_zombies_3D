@@ -18,7 +18,8 @@ engine.
 | Arrow keys | Move |
 | Space | Fire (hold), reload (release) |
 | R | Restart after game over |
-| M, or click on the icon | Music on / off |
+| M, or click on the icon | Sound on / off |
+| Drag the bar in the bottom right corner | Volume |
 
 Zombies climb out of the ground and shoot. The difficulty rises every 30 seconds, and the music with
 it. Step on the golden gun to get a machine gun for 10 seconds.
@@ -82,7 +83,7 @@ The code keeps the organization of the 2D game: one Bevy plugin per feature, sys
 | `src/combat`, `src/bonus`, `src/progression` | Weapons and health, machine gun bonus, score and difficulty |
 | `src/physics`, `src/math.rs` | Movement, hitboxes, ground / world conversions |
 | `src/model`, `src/animation.rs`, `src/scenery`, `src/camera.rs` | Everything 3D |
-| `src/hud`, `src/soundtrack` | Text over the game, layered music |
+| `src/hud`, `src/soundtrack`, `src/voices.rs`, `src/volume.rs` | Text over the game, layered music, cries of the characters, volume |
 
 ## Credits
 
