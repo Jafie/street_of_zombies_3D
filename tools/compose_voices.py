@@ -277,10 +277,128 @@ def player_hit():
     )
 
 
+def transformation_heartbeat():
+    """The heart of the player, about to stop: two dull thumps"""
+    t = seconds(0.55)
+
+    def thump(start, pitch, strength):
+        age = np.maximum(t - start, 0)
+        # The skin of a drum, which relaxes at once
+        body = np.sin(2 * np.pi * np.cumsum(pitch * (1 + 1.3 * np.exp(-age * 45))) / RATE)
+        # Small speakers cannot play the lowest notes: the harmonics let them be heard
+        body = np.tanh(2.2 * body)
+        return strength * body * np.exp(-age * 17) * np.clip(age / 0.006, 0, 1)
+
+    sound = thump(0.01, 58, 1) + thump(0.23, 70, 0.7)
+    sound = band(sound, 35, 900)
+    sound[-RATE // 50:] *= np.linspace(1, 0, RATE // 50)
+    return np.tanh(1.4 * normalize(sound))
+
+
+def transformation_crack():
+    """Bones breaking inside of a body: a burst of dry snaps, and the flesh around"""
+    rng = np.random.default_rng(13)
+    t = seconds(0.6)
+    snaps = np.zeros(len(t))
+    # A few loud snaps, each with small ones right after it
+    for start, strength in [(0.015, 1.0), (0.07, 0.55), (0.16, 0.85), (0.205, 0.4), (0.31, 0.6)]:
+        for _ in range(6):
+            time = start + rng.exponential(0.012)
+            begin = int(time * RATE)
+            size = min(int(0.03 * RATE), len(t) - begin)
+            age = np.arange(size) / RATE
+            ring = sum(
+                np.sin(2 * np.pi * freq * age + rng.uniform(0, 6)) * np.exp(-age * decay)
+                for freq, decay in [
+                    (rng.uniform(700, 1100), 260),
+                    (rng.uniform(1700, 2600), 420),
+                    (rng.uniform(3200, 4800), 700),
+                ]
+            )
+            click = rng.standard_normal(size) * np.exp(-age * 900)
+            snaps[begin:begin + size] += strength * rng.uniform(0.35, 1) * (0.6 * ring + click)
+    # The flesh: wet, low, and following the snaps
+    flesh = band(rng.standard_normal(len(t)), 140, 700, silence=RATE // 4)
+    flesh *= 0.5 + 0.5 * smooth_noise(t, 60)
+    flesh *= curve([(0, 0), (0.03, 1), (0.12, 0.45), (0.18, 0.9), (0.33, 0.6), (0.55, 0)], t)
+    sound = normalize(band(snaps, 250, 9000, silence=RATE // 4)) + 0.42 * normalize(flesh)
+    return human_finish(sound, np.random.default_rng(2))
+
+
+def transformation_moan():
+    """The voice of the player in pain, which becomes the one of a zombie"""
+    t = seconds(1.75)
+    human = normalize(human_voice(
+        t,
+        pitch=[(0, 165), (0.18, 215), (0.5, 196), (0.75, 208), (1.1, 150), (1.75, 88)],
+        laxness=[(0, 0.9), (0.2, 0.45), (0.7, 0.5), (1.2, 0.7), (1.75, 1.4)],
+        formants=[
+            # "aaah" closing to "ooh"
+            [(0, 480), (0.2, 720), (0.8, 690), (1.3, 520), (1.75, 430)],
+            [(0, 1150), (0.2, 1230), (0.8, 1180), (1.3, 950), (1.75, 860)],
+            [(0, 2500)],
+            [(0, 3450)],
+            [(0, 4400)],
+        ],
+        loudness=[(0, 0), (0.12, 0.75), (0.3, 1), (0.55, 0.7), (0.75, 1), (1.3, 0.6), (1.7, 0)],
+        roughness=[(0, 0.2), (0.6, 0.45), (1.2, 1)],
+        breath=[(0, 0.12), (0.5, 0.08), (1.3, 0.2), (1.7, 0.1), (1.75, 0)],
+        rng=np.random.default_rng(21),
+    ))
+    zombie = normalize(voice(
+        t,
+        pitch=[(0, 108), (0.6, 104), (1.1, 82), (1.75, 52)],
+        formants=[
+            [(0, 560), (0.8, 580), (1.3, 480), (1.75, 400)],
+            [(0, 1080), (0.8, 1060), (1.75, 900)],
+            [(0, 2250)],
+            [(0, 3100)],
+            [(0, 3900)],
+        ],
+        loudness=[(0, 0), (0.5, 0.2), (0.8, 0.9), (1.35, 1), (1.72, 0)],
+        roughness=0.8,
+        breath=0.4,
+    ))
+    # Both are heard at the same time in the middle: two throats in one
+    turned = curve([(0.35, 0), (1.25, 1)], t)
+    return human_finish(
+        human * np.cos(turned * np.pi / 2) + 1.1 * zombie * np.sin(turned * np.pi / 2),
+        np.random.default_rng(3),
+    )
+
+
+def transformation_growl():
+    """The first growl of a new zombie: "rrraaah" """
+    t = seconds(1.25)
+    roll = 1 - curve([(0, 0.55), (0.25, 0.5), (0.45, 0.12), (0.8, 0.15), (1.1, 0.5)], t) * (
+        0.5 + 0.5 * np.sin(2 * np.pi * np.cumsum(curve([(0, 24), (1.25, 17)], t)) / RATE))
+    pitch = [(0, 62), (0.2, 82), (0.45, 132), (0.75, 118), (1.25, 56)]
+    formants = [
+        [(0, 330), (0.25, 420), (0.45, 740), (0.8, 690), (1.25, 420)],
+        [(0, 1000), (0.45, 1220), (0.8, 1160), (1.25, 920)],
+        [(0, 2050), (0.45, 2400), (1.25, 2100)],
+        [(0, 3100)],
+        [(0, 3900)],
+    ]
+    loudness = [(0, 0), (0.05, 0.45), (0.25, 0.6), (0.45, 1), (0.8, 0.85), (1.2, 0)]
+    growl = voice(t, pitch, formants, loudness, roughness=0.95, breath=0.5)
+    # A larger throat, an octave below
+    chest = voice(
+        t, [(time, hz / 2) for time, hz in pitch], formants, loudness, roughness=0.7, breath=0.2
+    )
+    return human_finish(
+        (normalize(growl) + 0.55 * normalize(chest)) * roll, np.random.default_rng(4)
+    )
+
+
 VOICES = {
     "zombie_hit": zombie_hit,
     "zombie_death": zombie_death,
     "player_hit": player_hit,
+    "transformation_heartbeat": transformation_heartbeat,
+    "transformation_crack": transformation_crack,
+    "transformation_moan": transformation_moan,
+    "transformation_growl": transformation_growl,
 }
 
 

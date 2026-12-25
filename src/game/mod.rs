@@ -8,7 +8,7 @@ mod state;
 #[cfg(test)]
 mod tests;
 
-pub use arena::{clamp_to_arena, is_outside_arena, random_position_in_arena, ARENA_HALF_SIZE};
+pub use arena::{clamp_to_arena, is_outside_arena, random_position_around, ARENA_HALF_SIZE};
 pub use assets::GameAssets;
 #[cfg(test)]
 pub use assets::SOUNDTRACK_LAYER_PATHS;
@@ -19,7 +19,7 @@ use bevy::prelude::*;
 
 use crate::{
     animation, bonus, camera, combat, ennemy, hud, model, physics, player, progression, scenery,
-    soundtrack, voices, volume,
+    soundtrack, voices, volume, wander,
 };
 
 /// Register the whole game: the shared wiring first, then every feature.
@@ -34,7 +34,8 @@ pub fn plugin(app: &mut App) {
     ));
 }
 
-/// The rules of the game and the characters, without the scenery, the HUD and the sound
+/// The rules of the game, the characters and the obstacles, without the look of the city, the HUD and
+/// the sound
 fn gameplay_plugin(app: &mut App) {
     app.add_plugins((
         schedule::plugin,
@@ -44,11 +45,13 @@ fn gameplay_plugin(app: &mut App) {
     ))
     .add_plugins((
         physics::plugin,
+        scenery::map_plugin,
         animation::plugin,
         combat::plugin,
         progression::plugin,
         player::plugin,
         ennemy::plugin,
+        wander::plugin,
         bonus::plugin,
         camera::plugin,
     ));

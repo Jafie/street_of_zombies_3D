@@ -4,6 +4,7 @@
 mod ai;
 mod death;
 mod kind;
+mod path;
 mod spawn;
 
 pub use kind::EnnemyKind;
@@ -11,15 +12,17 @@ pub use kind::EnnemyKind;
 use bevy::prelude::*;
 
 use crate::animation::WalkAnimation;
-use crate::combat::{ContactDamage, Faction, Health, HitFlash, Weapon, WeaponStats};
+use crate::combat::{Aim, ContactDamage, Faction, Health, HitFlash, Weapon, WeaponStats};
 use crate::game::despawn_on_restart;
 use crate::math::{facing_rotation, ground_to_world};
 use crate::model::ModelAssets;
-use crate::physics::{Hitbox, Movement};
+use crate::physics::{Body, Hitbox, Movement};
 use crate::progression::PointValue;
 
 /// Footprint of a zombie of normal size
 const ENNEMY_FOOTPRINT: Vec2 = Vec2::new(40., 50.);
+/// Radius of a zombie of normal size: how close it walks to the obstacles
+const ENNEMY_BODY_RADIUS: f32 = 17.;
 const ENNEMY_POINTS_PER_HIT: u32 = 50;
 const ENNEMY_WEAPON: WeaponStats = WeaponStats::ZOMBIE_PISTOL;
 const ENNEMY_BITE: ContactDamage = ContactDamage(1);
@@ -40,14 +43,17 @@ pub fn spawn_ennemy(
     kind: EnnemyKind,
     position: Vec2,
     direction: Vec2,
-) {
+) -> Entity {
     let mut ennemy = commands.spawn((
-        Ennemy,
+        (Ennemy, kind),
         Transform::from_translation(ground_to_world(position, 0.0))
             .with_rotation(facing_rotation(direction))
             .with_scale(Vec3::splat(kind.size())),
         Visibility::default(),
-        Hitbox(ENNEMY_FOOTPRINT * kind.size()),
+        (
+            Hitbox(ENNEMY_FOOTPRINT * kind.size()),
+            Body(ENNEMY_BODY_RADIUS * kind.size()),
+        ),
         Health::new(kind.health()),
         ENNEMY_HIT_FLASH,
         Faction::Ennemy,
@@ -67,6 +73,10 @@ pub fn spawn_ennemy(
             // Empty: the first shots come after the first reload
             Weapon::new(ENNEMY_WEAPON),
             ai::ReloadCooldown::default(),
+            // Looks at the player, even while it walks around an obstacle
+            Aim(direction),
         )),
     };
+
+    ennemy.id()
 }

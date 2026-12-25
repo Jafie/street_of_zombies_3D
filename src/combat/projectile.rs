@@ -9,7 +9,7 @@ use crate::combat::{Faction, Health, Hit, Weapon, WeaponStats};
 use crate::game::{despawn_on_restart, is_outside_arena, GameSet};
 use crate::math::{facing_rotation, ground_to_world, world_to_ground};
 use crate::model::ModelAssets;
-use crate::physics::{Hitbox, Movement};
+use crate::physics::{Hitbox, Movement, Obstacles};
 
 const PROJECTILE_HITBOX: Hitbox = Hitbox(Vec2::new(10., 10.));
 /// Height of the guns of the characters. Projectiles fly flat, so it is only visual.
@@ -129,16 +129,23 @@ fn spawn_projectile(
         });
 }
 
-/// Despawn the projectiles past their range or leaving the play area. Rockets explode there.
+/// Despawn the projectiles past their range, leaving the play area or stopped by an obstacle. Rockets
+/// explode there.
 fn despawn_spent_projectiles_system(
     mut commands: Commands,
+    time: Res<Time>,
+    obstacles: Res<Obstacles>,
     query: Query<(Entity, &Projectile, &Movement, &Transform, &Faction)>,
 ) {
     for (entity, projectile, movement, transform, faction) in query.iter() {
         let position = world_to_ground(transform.translation);
-        if !projectile.is_spent(position, movement.direction()) {
+        // Where it was at the last frame: a fast one could go through a wall between two frames
+        let last_position = position - movement.step(time.delta_secs());
+        let impact = obstacles.projectile_impact(last_position, position);
+        if impact.is_none() && !projectile.is_spent(position, movement.direction()) {
             continue;
         }
+        let position = impact.unwrap_or(position);
 
         if let Some(blast) = projectile.blast {
             spawn_explosion(&mut commands, blast, *faction, position);

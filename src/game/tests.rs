@@ -1,5 +1,6 @@
 //! Plays the game without a window, to check that the systems work together.
 
+use std::f32::consts::TAU;
 use std::time::Duration;
 
 use bevy::audio::{AudioSource, GlobalVolume};
@@ -15,8 +16,8 @@ use crate::ennemy::{spawn_ennemy, Ennemy, EnnemyKind};
 use crate::hud;
 use crate::math::{ground_to_world, world_to_ground};
 use crate::model::ModelAssets;
-use crate::physics::{Hitbox, Movement};
-use crate::player::{Player, FIRE_BUTTON};
+use crate::physics::{Body, Hitbox, Movement, Obstacles};
+use crate::player::{Player, Transformation, FIRE_BUTTON};
 use crate::progression::{PointValue, Score};
 use crate::soundtrack::SoundSwitch;
 use crate::voices;
@@ -24,9 +25,20 @@ use crate::volume::{self, GameVolume};
 
 const FRAME: Duration = Duration::from_millis(16);
 const FRAMES_PER_SECOND: usize = 60;
+/// A little more than the time the player takes to turn into a zombie
+const TRANSFORMATION_FRAMES: usize = 4 * FRAMES_PER_SECOND + 15;
+
+/// The game on its title screen, on a map without any obstacle: most of the tests are about something
+/// else
+fn game() -> App {
+    let mut app = game_in_the_city();
+    app.insert_resource(Obstacles::default());
+    app.update();
+    app
+}
 
 /// The game on its title screen. There is no `InputPlugin`: the tests press the keys themselves.
-fn game() -> App {
+fn game_in_the_city() -> App {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
         .init_asset::<Mesh>()
@@ -167,6 +179,39 @@ fn kill_a(app: &mut App, kind: EnnemyKind) -> Entity {
     });
     run(app, 1);
     zombie
+}
+
+/// Take all the lives of the player, and wait for the game over
+fn kill_the_player(app: &mut App) -> Entity {
+    let player = player(app);
+    app.world_mut()
+        .get_mut::<Health>(player)
+        .unwrap()
+        .take_damage(5);
+    run(app, 2);
+    assert_eq!(state(app), GameState::GameOver);
+    player
+}
+
+/// The color of every part of the model of an entity
+fn colors_of(app: &mut App, entity: Entity) -> Vec<Color> {
+    let parts = materials_of(app, entity);
+    let materials = app.world().resource::<Assets<StandardMaterial>>();
+
+    parts
+        .into_iter()
+        .map(|part| materials.get(part).unwrap().base_color)
+        .collect()
+}
+
+/// Where all the zombies are, the player excluded
+fn zombie_positions(app: &mut App) -> Vec<(Entity, Vec2)> {
+    let world = app.world_mut();
+    world
+        .query_filtered::<(Entity, &Transform), With<Ennemy>>()
+        .iter(world)
+        .map(|(entity, transform)| (entity, world_to_ground(transform.translation)))
+        .collect()
 }
 
 /// The materials of the model of an entity
@@ -672,12 +717,7 @@ fn killed_zombie_is_heard_dying() {
 #[test]
 fn restart_removes_the_corpses() {
     let mut app = started_game();
-    let player = player(&mut app);
-    app.world_mut()
-        .get_mut::<Health>(player)
-        .unwrap()
-        .take_damage(5);
-    run(&mut app, 2);
+    kill_the_player(&mut app);
     let zombie = kill_a_zombie(&mut app);
 
     tap(&mut app, KeyCode::KeyR);
@@ -688,26 +728,182 @@ fn restart_removes_the_corpses() {
 #[test]
 fn death_ends_the_game_and_r_restarts_it() {
     let mut app = started_game();
-    let first_player = player(&mut app);
     app.world_mut().resource_mut::<Score>().add(50);
-    app.world_mut()
-        .get_mut::<Health>(first_player)
-        .unwrap()
-        .take_damage(5);
-    run(&mut app, 2);
+    let first_player = kill_the_player(&mut app);
 
     assert_eq!(state(&app), GameState::GameOver);
-    assert!(app.world().get_entity(first_player).is_err());
+    assert!(app.world().get::<Health>(first_player).is_none());
 
     tap(&mut app, KeyCode::KeyR);
 
     assert_eq!(state(&app), GameState::Playing);
+    assert!(app.world().get_entity(first_player).is_err());
     let second_player = player(&mut app);
     assert_eq!(
         app.world().get::<Health>(second_player),
         Some(&Health::new(5))
     );
     assert_eq!(app.world().resource::<Score>().value(), 0);
+}
+
+#[test]
+fn dead_player_turns_into_a_zombie_and_walks_away() {
+    let mut app = started_game();
+    let hair = Color::srgb(0.98, 0.80, 0.12);
+    let player = kill_the_player(&mut app);
+    let place = position_of(&app, player);
+    let colors_alive = colors_of(&mut app, player);
+    let hair_count = |colors: &[Color]| colors.iter().filter(|color| **color == hair).count();
+    assert_eq!(hair_count(&colors_alive), 5);
+
+    // Slowly: they are still at it after 3.8 s
+    run(&mut app, 3 * FRAMES_PER_SECOND + 45);
+    assert!(app.world().get::<Transformation>(player).is_some());
+    assert_eq!(position_of(&app, player), place);
+
+    run(&mut app, FRAMES_PER_SECOND / 2);
+    assert!(app.world().get::<Transformation>(player).is_none());
+    let colors_dead = colors_of(&mut app, player);
+    assert_ne!(colors_dead, colors_alive);
+    assert_eq!(hair_count(&colors_dead), 5, "they keep their hair");
+
+    // Nobody holds the keys any more
+    let mut longest_way = 0f32;
+    for _ in 0..20 * FRAMES_PER_SECOND {
+        run(&mut app, 1);
+        longest_way = longest_way.max(position_of(&app, player).distance(place));
+    }
+    assert!(longest_way > 100., "{longest_way}");
+}
+
+#[test]
+fn restart_during_the_transformation_gives_a_healthy_player() {
+    let mut app = started_game();
+    let first_player = player(&mut app);
+    let colors_alive = colors_of(&mut app, first_player);
+    let count_entities = |app: &mut App| {
+        let world = app.world_mut();
+        world.query::<&Transform>().iter(world).count()
+    };
+    let camera_height = |app: &mut App| {
+        let world = app.world_mut();
+        let mut cameras = world.query_filtered::<&Transform, With<Camera3d>>();
+        cameras.single(world).unwrap().translation.y
+    };
+    let (entity_count, height) = (count_entities(&mut app), camera_height(&mut app));
+
+    kill_the_player(&mut app);
+    run(&mut app, 3 * FRAMES_PER_SECOND);
+    assert!(camera_height(&mut app) < 0.3 * height);
+    assert_ne!(colors_of(&mut app, first_player), colors_alive);
+    tap(&mut app, KeyCode::KeyR);
+
+    let second_player = player(&mut app);
+    assert_eq!(colors_of(&mut app, second_player), colors_alive);
+    assert_eq!(camera_height(&mut app), height);
+    assert!(take_cries(&mut app).is_empty());
+    // Their gun is not left on the ground. A zombie may have come: it has more parts than a gun.
+    let zombie_count = zombie_positions(&mut app).len();
+    if zombie_count == 0 {
+        assert_eq!(count_entities(&mut app), entity_count);
+    }
+}
+
+#[test]
+fn no_zombie_appears_after_the_game() {
+    let mut app = started_game();
+    // Many of them would come at this score
+    app.world_mut().resource_mut::<Score>().add(1_000_000);
+    run(&mut app, 2 * FRAMES_PER_SECOND);
+    kill_the_player(&mut app);
+
+    let mut zombies = zombie_positions(&mut app).len();
+    for _ in 0..60 {
+        run(&mut app, FRAMES_PER_SECOND);
+        let zombies_now = zombie_positions(&mut app).len();
+        assert!(zombies_now <= zombies);
+        zombies = zombies_now;
+    }
+}
+
+#[test]
+fn zombies_make_way_then_wander_after_the_game() {
+    let mut app = game_in_the_city();
+    tap(&mut app, KeyCode::Space);
+    let player = player(&mut app);
+    let place = position_of(&app, player);
+    let kinds = [
+        EnnemyKind::Walker,
+        EnnemyKind::Gunner,
+        EnnemyKind::Runner,
+        EnnemyKind::Bodybuilder,
+    ];
+    let zombies: Vec<Entity> = (0..12)
+        .map(|i| {
+            let direction = Vec2::from_angle(i as f32 * TAU / 12.);
+            spawn_zombie(&mut app, kinds[i % 4], place + 60. * direction)
+        })
+        .collect();
+    // The time to climb out of the ground, while the player cannot die
+    for _ in 0..FRAMES_PER_SECOND {
+        app.world_mut().entity_mut(player).insert(Health::new(5));
+        run(&mut app, 1);
+    }
+    kill_the_player(&mut app);
+
+    // The camera is close: they are out of the way
+    run(&mut app, 3 * FRAMES_PER_SECOND);
+    for zombie in &zombies {
+        let distance = position_of(&app, *zombie).distance(place);
+        assert!(distance > 80., "{distance}");
+    }
+
+    let start = zombie_positions(&mut app);
+    let mut longest_ways = vec![0f32; start.len()];
+    for _ in 0..30 {
+        run(&mut app, FRAMES_PER_SECOND);
+        assert_zombies_are_not_in_a_wall(&mut app);
+        for (way, (zombie, place)) in longest_ways.iter_mut().zip(&start) {
+            *way = way.max(position_of(&app, *zombie).distance(*place));
+        }
+    }
+    // Each on its own way, without a shot
+    assert!(
+        longest_ways.iter().all(|way| *way > 60.),
+        "{longest_ways:?}"
+    );
+    let world = app.world_mut();
+    assert_eq!(world.query::<&Projectile>().iter(world).count(), 0);
+}
+
+#[test]
+fn transformation_is_heard() {
+    let mut app = started_game();
+    kill_the_player(&mut app);
+    take_cries(&mut app);
+    run(&mut app, TRANSFORMATION_FRAMES);
+    let cries = take_cries(&mut app);
+
+    let assets = app.world().resource::<GameAssets>();
+    let count = |sound: &Handle<AudioSource>| cries.iter().filter(|cry| *cry == sound).count();
+    assert_eq!(count(&assets.heartbeat_sound), 3);
+    assert_eq!(count(&assets.crack_sound), 3);
+    assert_eq!(count(&assets.moan_sound), 1);
+    assert_eq!(count(&assets.growl_sound), 1);
+
+    // Not again, now that they are a zombie
+    run(&mut app, 10 * FRAMES_PER_SECOND);
+    assert!(take_cries(&mut app).is_empty());
+}
+
+#[test]
+fn transformation_is_silent_while_the_sound_is_off() {
+    let mut app = started_game();
+    app.world_mut().resource_mut::<SoundSwitch>().toggle();
+    kill_the_player(&mut app);
+    run(&mut app, TRANSFORMATION_FRAMES);
+
+    assert!(take_cries(&mut app).is_empty());
 }
 
 #[test]
@@ -722,12 +918,12 @@ fn screens_follow_the_game() {
     assert!(!is_shown(&mut app, "STREET OF ZOMBIES"));
     assert!(is_shown(&mut app, "0000050"));
 
-    let player = player(&mut app);
-    app.world_mut()
-        .get_mut::<Health>(player)
-        .unwrap()
-        .take_damage(5);
-    run(&mut app, 2);
+    kill_the_player(&mut app);
+    assert!(
+        !is_shown(&mut app, "GAME OVER"),
+        "would hide the player who turns into a zombie"
+    );
+    run(&mut app, TRANSFORMATION_FRAMES);
     assert!(is_shown(&mut app, "GAME OVER"));
 
     tap(&mut app, KeyCode::KeyR);
@@ -752,5 +948,95 @@ fn long_game_runs_without_any_player_input() {
     if state(&app) == GameState::GameOver {
         tap(&mut app, KeyCode::KeyR);
         assert_eq!(state(&app), GameState::Playing);
+    }
+}
+
+/// Where the zombies are, and whether they walk through something
+fn assert_zombies_are_not_in_a_wall(app: &mut App) {
+    let world = app.world_mut();
+    let positions: Vec<(Vec2, f32)> = world
+        .query_filtered::<(&Transform, &Body), With<Ennemy>>()
+        .iter(world)
+        .map(|(transform, body)| (world_to_ground(transform.translation), body.0))
+        .collect();
+    let obstacles = world.resource::<Obstacles>();
+
+    for (position, radius) in positions {
+        assert!(obstacles.is_free(position, radius - 2.), "{position}");
+    }
+}
+
+#[test]
+fn game_starts_in_the_middle_of_the_city() {
+    let mut app = game_in_the_city();
+    tap(&mut app, KeyCode::Space);
+
+    let player = player(&mut app);
+    let position = position_of(&app, player);
+    assert!(app.world().resource::<Obstacles>().is_free(position, 100.));
+}
+
+#[test]
+fn long_game_in_the_city_keeps_the_zombies_out_of_the_walls() {
+    let mut app = game_in_the_city();
+    tap(&mut app, KeyCode::Space);
+
+    for _ in 0..30 {
+        run(&mut app, 2 * FRAMES_PER_SECOND);
+        assert_zombies_are_not_in_a_wall(&mut app);
+        if state(&app) == GameState::GameOver {
+            tap(&mut app, KeyCode::KeyR);
+        }
+    }
+}
+
+/// From another district, around everything in between
+#[test]
+fn zombie_finds_the_player_through_the_city() {
+    for start in [
+        Vec2::new(-960., -300.),
+        Vec2::new(700., 420.),
+        Vec2::new(620., -380.),
+        Vec2::new(-820., 520.),
+    ] {
+        let mut app = game_in_the_city();
+        tap(&mut app, KeyCode::Space);
+        let player = player(&mut app);
+        let zombie = spawn_zombie(&mut app, EnnemyKind::Runner, start);
+
+        let mut closest = f32::MAX;
+        for _ in 0..40 * FRAMES_PER_SECOND {
+            run(&mut app, 1);
+            // Nobody else bites, and the player never dies
+            app.world_mut().entity_mut(player).insert(Health::new(5));
+            let distance = position_of(&app, zombie).distance(position_of(&app, player));
+            closest = closest.min(distance);
+            if closest < 45. {
+                break;
+            }
+        }
+        assert!(closest < 45., "from {start}, stopped at {closest}");
+    }
+}
+
+#[test]
+fn player_does_not_walk_through_a_car() {
+    let mut app = game_in_the_city();
+    tap(&mut app, KeyCode::Space);
+    let player = player(&mut app);
+
+    // Around the city in every direction, always straight ahead
+    for key in [KeyCode::KeyW, KeyCode::KeyA, KeyCode::KeyS, KeyCode::KeyD] {
+        hold(&mut app, key);
+        for _ in 0..8 * FRAMES_PER_SECOND {
+            run(&mut app, 1);
+            // Bitten to death on the way, they walk on as a zombie: the walls stop them as well
+            let position = position_of(&app, player);
+            let obstacles = app.world().resource::<Obstacles>();
+            assert!(obstacles.is_free(position, 15.), "{position}");
+        }
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .release(key);
     }
 }

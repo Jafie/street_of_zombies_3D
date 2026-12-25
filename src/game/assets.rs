@@ -17,6 +17,10 @@ pub const SOUNDTRACK_LAYER_PATHS: [&str; 6] = [
 // Cries of the characters, written by `tools/compose_voices.py`
 const ZOMBIE_DEATH_SOUND_PATH: &str = "sounds/zombie_death.ogg";
 const PLAYER_HIT_SOUND_PATH: &str = "sounds/player_hit.ogg";
+const HEARTBEAT_SOUND_PATH: &str = "sounds/transformation_heartbeat.ogg";
+const CRACK_SOUND_PATH: &str = "sounds/transformation_crack.ogg";
+const MOAN_SOUND_PATH: &str = "sounds/transformation_moan.ogg";
+const GROWL_SOUND_PATH: &str = "sounds/transformation_growl.ogg";
 
 pub fn plugin(app: &mut App) {
     // Loaded while the app is built rather than by a startup system, so every schedule can use
@@ -35,6 +39,11 @@ pub struct GameAssets {
     pub soundtrack_layers: [Handle<AudioSource>; SOUNDTRACK_LAYER_PATHS.len()],
     pub zombie_death_sound: Handle<AudioSource>,
     pub player_hit_sound: Handle<AudioSource>,
+    // While the player turns into a zombie
+    pub heartbeat_sound: Handle<AudioSource>,
+    pub crack_sound: Handle<AudioSource>,
+    pub moan_sound: Handle<AudioSource>,
+    pub growl_sound: Handle<AudioSource>,
 }
 
 impl FromWorld for GameAssets {
@@ -46,6 +55,10 @@ impl FromWorld for GameAssets {
             soundtrack_layers: SOUNDTRACK_LAYER_PATHS.map(|path| asset_server.load(path)),
             zombie_death_sound: asset_server.load(ZOMBIE_DEATH_SOUND_PATH),
             player_hit_sound: asset_server.load(PLAYER_HIT_SOUND_PATH),
+            heartbeat_sound: asset_server.load(HEARTBEAT_SOUND_PATH),
+            crack_sound: asset_server.load(CRACK_SOUND_PATH),
+            moan_sound: asset_server.load(MOAN_SOUND_PATH),
+            growl_sound: asset_server.load(GROWL_SOUND_PATH),
         }
     }
 }
@@ -68,6 +81,10 @@ mod tests {
             SYMBOL_FONT_PATH,
             ZOMBIE_DEATH_SOUND_PATH,
             PLAYER_HIT_SOUND_PATH,
+            HEARTBEAT_SOUND_PATH,
+            CRACK_SOUND_PATH,
+            MOAN_SOUND_PATH,
+            GROWL_SOUND_PATH,
         ]
         .into_iter()
         .chain(SOUNDTRACK_LAYER_PATHS)
@@ -79,7 +96,14 @@ mod tests {
     /// A cry that lasts would still be heard long after the hit
     #[test]
     fn cries_can_be_played_and_are_short() {
-        for path in [ZOMBIE_DEATH_SOUND_PATH, PLAYER_HIT_SOUND_PATH] {
+        for (path, longest_secs) in [
+            (ZOMBIE_DEATH_SOUND_PATH, 1.2),
+            (PLAYER_HIT_SOUND_PATH, 1.2),
+            (HEARTBEAT_SOUND_PATH, 0.8),
+            (CRACK_SOUND_PATH, 0.8),
+            (MOAN_SOUND_PATH, 2.),
+            (GROWL_SOUND_PATH, 1.5),
+        ] {
             let file = format!("{}/assets/{path}", env!("CARGO_MANIFEST_DIR"));
             let bytes = std::fs::read(file).unwrap().into();
             let decoder = AudioSource { bytes }.decoder();
@@ -87,7 +111,7 @@ mod tests {
             let duration_secs = decoder.count() as f32 / samples_per_sec as f32;
 
             assert!(
-                (0.1..1.2).contains(&duration_secs),
+                (0.1..longest_secs).contains(&duration_secs),
                 "{path} lasts {duration_secs} s"
             );
         }

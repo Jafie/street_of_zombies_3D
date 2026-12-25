@@ -278,7 +278,7 @@ fn update_scoreboard_system(
     score: Res<Score>,
     difficulty: Res<Difficulty>,
     player: Query<(&Health, &BonusSlot, &Weapon), With<Player>>,
-    // The player is despawned when it dies: remember how many hearts to show empty
+    // The player loses it when they die: remember how many hearts to show empty
     mut max_health: Local<u32>,
     mut texts: Query<(&ScoreboardText, &mut Text, &mut TextColor)>,
     progress_fill: Single<(&mut Node, &mut BackgroundColor), With<ProgressFill>>,

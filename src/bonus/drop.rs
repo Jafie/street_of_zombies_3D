@@ -8,15 +8,18 @@ use rand::Rng;
 
 use crate::bonus::{BonusKind, BonusSlot};
 use crate::combat::Weapon;
-use crate::game::{despawn_on_restart, random_position_in_arena};
+use crate::game::{despawn_on_restart, random_position_around};
 use crate::math::{ground_to_world, world_to_ground};
 use crate::model::ModelAssets;
-use crate::physics::Hitbox;
+use crate::physics::{Hitbox, Obstacles};
+use crate::player::Player;
 
 const BONUS_TIME_ON_GROUND: f32 = 8.0;
 const BONUS_DROP_HITBOX: Hitbox = Hitbox(Vec2::new(20., 20.));
 const MAXIMUM_NUMBER_OF_BONUS_ON_MAP: usize = 1;
 const BONUS_SPAWN_CHANCE_PER_SECOND: f32 = 0.05;
+/// Free space around a new drop, for the player to reach it
+const DROP_CLEARANCE: f32 = 25.0;
 
 /// Height at which a drop floats
 const FLOATING_HEIGHT: f32 = 28.0;
@@ -102,23 +105,35 @@ pub(super) fn pick_up_bonus_drops_system(
     }
 }
 
-/// Randomly drop a new bonus on the map
+/// Randomly drop a new bonus around the player
 pub(super) fn spawn_bonus_drops_system(
     mut commands: Commands,
     models: Res<ModelAssets>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     time: Res<Time>,
+    obstacles: Res<Obstacles>,
     drops: Query<(), With<BonusDrop>>,
+    player: Query<&Transform, With<Player>>,
 ) {
+    let Ok(player_transform) = player.single() else {
+        return;
+    };
     let mut rng = rand::thread_rng();
 
     if is_bonus_spawn_triggered(rng.gen::<f32>(), time.delta_secs(), drops.iter().count()) {
+        let player_position = world_to_ground(player_transform.translation);
+        let position = loop {
+            let position = random_position_around(player_position);
+            if obstacles.is_free(position, DROP_CLEARANCE) {
+                break position;
+            }
+        };
         spawn_bonus_drop(
             &mut commands,
             &models,
             &mut materials,
             BonusKind::random(&mut rng),
-            random_position_in_arena(),
+            position,
         );
     }
 }

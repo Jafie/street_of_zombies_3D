@@ -1,29 +1,48 @@
-//! Ennemy behaviors: chase the player, and shoot at them.
+//! Ennemy behaviors: chase the player around the obstacles, and shoot at them. Once the game is over,
+//! they have nobody left to hunt, and wander.
 
 use bevy::prelude::*;
 
 use crate::animation::RISE_DURATION_SECS;
-use crate::combat::{fire_weapon, Faction, Weapon};
-use crate::game::GameSet;
+use crate::combat::{fire_weapon, Aim, Faction, Weapon};
+use crate::ennemy::path::Paths;
+use crate::ennemy::EnnemyKind;
+use crate::game::{GameSet, GameState};
 use crate::math::world_to_ground;
 use crate::model::ModelAssets;
-use crate::physics::Movement;
-use crate::player::Player;
+use crate::physics::{Body, Movement, Obstacles};
+use crate::player::{Player, Transformation};
+use crate::wander::Wander;
 
 /// Distance from the player at which an ennemy of normal size stops: close enough to touch them from
 /// every side
 const CHASE_STOP_DISTANCE: f32 = 25.0;
 /// Time between two reloads of an ennemy weapon, in seconds
 const RELOAD_COOLDOWN_SECS: f32 = 2.5;
+/// The ennemies leave this space to the player who turns into one of them: a disc around them, and
+/// up to the camera, to not hide them
+const TRANSFORMATION_ROOM_CENTER: Vec2 = Vec2::new(0., -80.);
+const TRANSFORMATION_ROOM_RADIUS: f32 = 190.0;
+/// Then only enough to still see them in the middle of the others
+const WANDER_ROOM_CENTER: Vec2 = Vec2::new(0., -25.);
+const WANDER_ROOM_RADIUS: f32 = 65.0;
 
 pub(super) fn plugin(app: &mut App) {
-    app.add_systems(
-        Update,
-        // Chase first: the attack is aimed in the direction the ennemy now faces
-        (chase_system, attack_system)
-            .chain()
-            .in_set(GameSet::Behavior),
-    );
+    app.init_resource::<Paths>()
+        .add_systems(OnEnter(GameState::GameOver), stop_hunting_system)
+        .add_systems(
+            Update,
+            (
+                find_paths_system.run_if(resource_changed::<Obstacles>),
+                // Chase first: the attack is aimed in the direction the ennemy now faces
+                (chase_system, attack_system)
+                    .chain()
+                    .run_if(in_state(GameState::Playing)),
+                make_way_system.run_if(in_state(GameState::GameOver)),
+            )
+                .chain()
+                .in_set(GameSet::Behavior),
+        );
 }
 
 /// Makes an ennemy face the player, and follow them once it is out of the ground
@@ -61,51 +80,63 @@ impl ReloadCooldown {
     }
 }
 
-/// Face the player and walk to them. Without a player, on the game over screen, stand still.
+fn find_paths_system(obstacles: Res<Obstacles>, mut paths: ResMut<Paths>) {
+    *paths = Paths::new(&obstacles);
+}
+
+/// Walk to the player, around the obstacles
 fn chase_system(
     time: Res<Time>,
+    obstacles: Res<Obstacles>,
+    mut paths: ResMut<Paths>,
     player: Query<&Transform, With<Player>>,
-    mut query: Query<(&mut Chase, &Transform, &mut Movement)>,
+    mut query: Query<(
+        &mut Chase,
+        &Transform,
+        &Body,
+        &mut Movement,
+        Option<&mut Aim>,
+    )>,
 ) {
-    let player_position = player
-        .single()
-        .ok()
-        .map(|transform| world_to_ground(transform.translation));
+    let Ok(player_transform) = player.single() else {
+        return;
+    };
+    let player_position = world_to_ground(player_transform.translation);
 
-    for (mut chase, transform, mut movement) in query.iter_mut() {
+    for (mut chase, transform, Body(radius), mut movement, aim) in query.iter_mut() {
         let is_out = chase.tick(time.delta_secs());
-        let to_player = player_position
-            .map(|position| position - world_to_ground(transform.translation))
-            .unwrap_or_default();
+        let position = world_to_ground(transform.translation);
+        let stop_distance = CHASE_STOP_DISTANCE * transform.scale.x;
 
-        if let Some(direction) = to_player.try_normalize() {
+        let next_stop = paths.next_stop(
+            &obstacles,
+            position,
+            player_position,
+            *radius,
+            stop_distance,
+        );
+        if let Some(direction) = (next_stop - position).try_normalize() {
             movement.start_moving(direction);
         }
-        if !is_out || to_player.length() <= CHASE_STOP_DISTANCE * transform.scale.x {
+        if !is_out || position.distance(player_position) <= stop_distance {
             movement.stop();
+        }
+
+        let to_player = (player_position - position).try_normalize();
+        if let (Some(mut aim), Some(direction)) = (aim, to_player) {
+            aim.0 = direction;
         }
     }
 }
 
-/// Shoot at the player, whom the ennemies always face. Without a player, hold fire.
+/// Shoot at the player, at whom the ennemies always aim
 fn attack_system(
     mut commands: Commands,
     models: Res<ModelAssets>,
     time: Res<Time>,
-    player: Query<(), With<Player>>,
-    mut query: Query<(
-        &Transform,
-        &Movement,
-        &Faction,
-        &mut Weapon,
-        &mut ReloadCooldown,
-    )>,
+    mut query: Query<(&Transform, &Aim, &Faction, &mut Weapon, &mut ReloadCooldown)>,
 ) {
-    if player.is_empty() {
-        return;
-    }
-
-    for (transform, movement, faction, mut weapon, mut reload_cooldown) in query.iter_mut() {
+    for (transform, aim, faction, mut weapon, mut reload_cooldown) in query.iter_mut() {
         fire_weapon(
             &mut commands,
             &models,
@@ -113,11 +144,43 @@ fn attack_system(
             time.delta_secs(),
             *faction,
             world_to_ground(transform.translation),
-            movement.direction(),
+            aim.0,
         );
 
         if reload_cooldown.tick(time.delta_secs()) {
             weapon.reload();
+        }
+    }
+}
+
+/// The player is dead: walk around without any goal. Those climbing out of the ground finish first.
+fn stop_hunting_system(mut commands: Commands, ennemies: Query<(Entity, &EnnemyKind, &Chase)>) {
+    for (entity, kind, chase) in ennemies.iter() {
+        let delay_secs = (RISE_DURATION_SECS - chase.elapsed_secs).max(0.);
+        commands
+            .entity(entity)
+            .remove::<(Chase, Aim)>()
+            .insert(Wander::new(kind.speed(), delay_secs));
+    }
+}
+
+/// Give some room to the player who turns into a zombie, and a little less once they are one
+fn make_way_system(
+    player: Single<(&Transform, Has<Transformation>), With<Player>>,
+    mut query: Query<(&mut Wander, &Transform), With<EnnemyKind>>,
+) {
+    let (player_transform, is_transforming) = player.into_inner();
+    let (center, radius) = if is_transforming {
+        (TRANSFORMATION_ROOM_CENTER, TRANSFORMATION_ROOM_RADIUS)
+    } else {
+        (WANDER_ROOM_CENTER, WANDER_ROOM_RADIUS)
+    };
+    let room_center = world_to_ground(player_transform.translation) + center;
+
+    for (mut wander, transform) in query.iter_mut() {
+        let position = world_to_ground(transform.translation);
+        if position.distance(room_center) < radius {
+            wander.make_way(position, room_center, is_transforming);
         }
     }
 }
@@ -130,19 +193,20 @@ mod tests {
     use crate::math::ground_to_world;
 
     /// The movement of an ennemy at the center, `elapsed_secs` after it appeared
-    fn chase_movement(player_position: Option<Vec2>, elapsed_secs: f32) -> Movement {
+    fn chase_movement(player_position: Vec2, elapsed_secs: f32) -> Movement {
         let mut world = World::new();
         world.init_resource::<Time>();
-        if let Some(position) = player_position {
-            world.spawn((
-                Player,
-                Transform::from_translation(ground_to_world(position, 0.)),
-            ));
-        }
+        world.init_resource::<Obstacles>();
+        world.init_resource::<Paths>();
+        world.spawn((
+            Player,
+            Transform::from_translation(ground_to_world(player_position, 0.)),
+        ));
         let ennemy = world
             .spawn((
                 Chase { elapsed_secs },
                 Transform::default(),
+                Body(17.),
                 Movement::standing(100., Vec2::Y),
             ))
             .id();
@@ -152,32 +216,30 @@ mod tests {
 
     #[test]
     fn ennemy_heads_towards_the_player_at_full_speed() {
-        let movement = chase_movement(Some(Vec2::new(-64., 0.)), RISE_DURATION_SECS);
+        let movement = chase_movement(Vec2::new(-64., 0.), RISE_DURATION_SECS);
 
         assert_eq!(movement, Movement::new(100., Vec2::NEG_X));
     }
 
     #[test]
     fn ennemy_only_faces_the_player_while_it_climbs_out_of_the_ground() {
-        let movement = chase_movement(Some(Vec2::new(300., 0.)), 0.);
+        let movement = chase_movement(Vec2::new(300., 0.), 0.);
 
         assert_eq!(movement, Movement::standing(100., Vec2::X));
     }
 
     #[test]
     fn ennemy_next_to_the_player_stands_and_still_faces_them() {
-        let movement = chase_movement(Some(Vec2::new(16., 0.)), RISE_DURATION_SECS);
+        let movement = chase_movement(Vec2::new(16., 0.), RISE_DURATION_SECS);
 
         assert_eq!(movement, Movement::standing(100., Vec2::X));
     }
 
     #[test]
-    fn ennemy_over_the_player_or_without_player_does_not_turn() {
-        for player_position in [Some(Vec2::ZERO), None] {
-            let movement = chase_movement(player_position, RISE_DURATION_SECS);
+    fn ennemy_over_the_player_does_not_turn() {
+        let movement = chase_movement(Vec2::ZERO, RISE_DURATION_SECS);
 
-            assert_eq!(movement, Movement::standing(100., Vec2::Y));
-        }
+        assert_eq!(movement, Movement::standing(100., Vec2::Y));
     }
 
     #[test]

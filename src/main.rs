@@ -14,6 +14,7 @@ mod scenery;
 mod soundtrack;
 mod voices;
 mod volume;
+mod wander;
 
 use bevy::prelude::*;
 use bevy::render::settings::{Backends, RenderCreation, WgpuSettings};

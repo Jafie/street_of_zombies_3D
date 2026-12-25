@@ -1,9 +1,14 @@
-//! Moving entities at a constant speed on the ground, inside the play area.
+//! Moving entities at a constant speed on the ground, inside the play area and around the obstacles.
 
 use bevy::prelude::*;
 
 use crate::game::clamp_to_arena;
 use crate::math::{ground_to_world, world_to_ground};
+use crate::physics::Obstacles;
+
+/// Makes an entity solid: it cannot walk through the obstacles. Holds the radius of its footprint.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct Body(pub f32);
 
 /// Moves an entity at a constant speed along a direction
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
@@ -48,21 +53,34 @@ impl Movement {
         self.is_moving = false;
     }
 
+    /// How far it goes in `delta_secs`, and where to
+    pub fn step(&self, delta_secs: f32) -> Vec2 {
+        self.direction * self.speed * delta_secs
+    }
+
     /// The position after moving for `delta_secs`, kept inside the play area.
     /// `None` while standing still.
     pub fn next_position(&self, position: Vec2, delta_secs: f32) -> Option<Vec2> {
         self.is_moving
-            .then(|| clamp_to_arena(position + self.direction * self.speed * delta_secs))
+            .then(|| clamp_to_arena(position + self.step(delta_secs)))
     }
 }
 
-/// Move every entity along its direction, at a constant height
-pub fn movement_system(time: Res<Time>, mut query: Query<(&Movement, &mut Transform)>) {
-    for (movement, mut transform) in query.iter_mut() {
+/// Move every entity along its direction, at a constant height. Those with a body slide along the
+/// obstacles, the others go over them.
+pub fn movement_system(
+    time: Res<Time>,
+    obstacles: Res<Obstacles>,
+    mut query: Query<(&Movement, Option<&Body>, &mut Transform)>,
+) {
+    for (movement, body, mut transform) in query.iter_mut() {
         let position = world_to_ground(transform.translation);
 
         // Standing entities are left untouched, so their `Transform` is not marked as changed
-        if let Some(next_position) = movement.next_position(position, time.delta_secs()) {
+        if let Some(mut next_position) = movement.next_position(position, time.delta_secs()) {
+            if let Some(Body(radius)) = body {
+                next_position = obstacles.walk(position, next_position, *radius);
+            }
             transform.translation = ground_to_world(next_position, transform.translation.y);
         }
     }

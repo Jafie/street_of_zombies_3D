@@ -1,8 +1,10 @@
 //! The character controlled by the player.
 
 mod input;
+mod transformation;
 
 pub use input::FIRE_BUTTON;
+pub use transformation::{Transformation, GROWL, SPASMS};
 
 use bevy::prelude::*;
 
@@ -12,18 +14,19 @@ use crate::combat::{Aim, ContactProtection, Faction, Health, HitFlash, Weapon, W
 use crate::game::{despawn_on_restart, GameSet, GameState};
 use crate::math::{facing_rotation, ground_to_world};
 use crate::model::{CharacterModel, ModelAssets};
-use crate::physics::{Hitbox, Movement};
+use crate::physics::{Body, Hitbox, Movement};
 
 const PLAYER_START_POSITION: Vec2 = Vec2::new(0.0, -215.0);
 const PLAYER_START_DIRECTION: Vec2 = Vec2::Y;
 pub const PLAYER_SPEED: f32 = 350.0;
 const PLAYER_HEALTH: u32 = 5;
 const PLAYER_HITBOX: Hitbox = Hitbox(Vec2::new(35., 40.));
+pub const PLAYER_BODY: Body = Body(17.);
 const PLAYER_WEAPON: WeaponStats = WeaponStats::PISTOL;
 const PLAYER_HIT_FLASH: HitFlash = HitFlash::WHITE;
 
 pub fn plugin(app: &mut App) {
-    app.add_plugins(input::plugin)
+    app.add_plugins((input::plugin, transformation::plugin))
         .add_systems(OnEnter(GameState::Playing), spawn_player_system)
         .add_systems(
             Update,
@@ -33,7 +36,8 @@ pub fn plugin(app: &mut App) {
         );
 }
 
-/// Marks the character controlled by the player
+/// Marks the character controlled by the player. It keeps this mark as a zombie, on the game over
+/// screen: the camera and the lights still follow it.
 #[derive(Component)]
 pub struct Player;
 
@@ -46,7 +50,7 @@ fn spawn_player_system(mut commands: Commands, models: Res<ModelAssets>) {
             Visibility::default(),
             Movement::standing(PLAYER_SPEED, PLAYER_START_DIRECTION),
             Aim(PLAYER_START_DIRECTION),
-            PLAYER_HITBOX,
+            (PLAYER_HITBOX, PLAYER_BODY),
             Health::new(PLAYER_HEALTH),
             PLAYER_HIT_FLASH,
             ContactProtection::default(),
@@ -59,12 +63,18 @@ fn spawn_player_system(mut commands: Commands, models: Res<ModelAssets>) {
         .with_children(|player| models.spawn_character(player, CharacterModel::Player));
 }
 
-/// End the game when the player dies
+/// End the game when the player dies, and turn them into a zombie. Before `Cleanup`, which despawns
+/// whatever is dead.
 fn game_over_on_death_system(
-    player: Query<&Health, With<Player>>,
+    mut commands: Commands,
+    models: Res<ModelAssets>,
+    player: Query<(Entity, &Health, &Transform), With<Player>>,
     mut next_state: ResMut<NextState<GameState>>,
 ) {
-    if player.iter().any(Health::is_dead) {
-        next_state.set(GameState::GameOver);
+    for (entity, health, transform) in player.iter() {
+        if health.is_dead() {
+            transformation::start_transformation(&mut commands, &models, entity, transform);
+            next_state.set(GameState::GameOver);
+        }
     }
 }

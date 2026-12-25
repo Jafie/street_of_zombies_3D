@@ -3,8 +3,12 @@
 use bevy::prelude::*;
 use rand::Rng;
 
-/// Half the size of the play area: positions stay within +/-x and +/-y of the center
-pub const ARENA_HALF_SIZE: Vec2 = Vec2::new(500.0, 300.0);
+/// Half the size of the play area: positions stay within +/-x and +/-y of the center. It is about
+/// three screens wide and three screens deep: the camera scrolls with the player.
+pub const ARENA_HALF_SIZE: Vec2 = Vec2::new(1400.0, 860.0);
+
+/// Half the size of the area where things happen, around the player: what they see of the arena
+const SURROUNDINGS_HALF_SIZE: Vec2 = Vec2::new(500.0, 300.0);
 
 /// Bring a position back inside the play area
 pub fn clamp_to_arena(position: Vec2) -> Vec2 {
@@ -16,14 +20,24 @@ pub fn is_outside_arena(position: Vec2) -> bool {
     position.x.abs() > ARENA_HALF_SIZE.x || position.y.abs() > ARENA_HALF_SIZE.y
 }
 
-/// A random position inside the play area
-pub fn random_position_in_arena() -> Vec2 {
+/// A random position of the play area, on the screen or right next to it.
+///
+/// The area it is drawn from has always the same size. Next to the border of the arena it goes
+/// further on the other side, so there is as much to do there as anywhere else.
+///
+/// # Arguments
+///
+/// * `player_position` - Where the player is, which is about the middle of the screen
+pub fn random_position_around(player_position: Vec2) -> Vec2 {
     let mut rng = rand::thread_rng();
+    let farthest_center = ARENA_HALF_SIZE - SURROUNDINGS_HALF_SIZE;
+    let center = player_position.clamp(-farthest_center, farthest_center);
 
-    Vec2::new(
-        rng.gen_range(-ARENA_HALF_SIZE.x..ARENA_HALF_SIZE.x),
-        rng.gen_range(-ARENA_HALF_SIZE.y..ARENA_HALF_SIZE.y),
-    )
+    center
+        + Vec2::new(
+            rng.gen_range(-SURROUNDINGS_HALF_SIZE.x..SURROUNDINGS_HALF_SIZE.x),
+            rng.gen_range(-SURROUNDINGS_HALF_SIZE.y..SURROUNDINGS_HALF_SIZE.y),
+        )
 }
 
 #[cfg(test)]
@@ -55,9 +69,16 @@ mod tests {
     }
 
     #[test]
-    fn random_position_is_inside_arena() {
-        for _ in 0..100 {
-            assert!(!is_outside_arena(random_position_in_arena()));
+    fn random_position_is_near_the_player_and_inside_the_arena() {
+        for player in [Vec2::ZERO, Vec2::new(700.0, -200.0), ARENA_HALF_SIZE] {
+            for _ in 0..100 {
+                let position = random_position_around(player);
+                let distance = (position - player).abs();
+
+                assert!(!is_outside_arena(position));
+                assert!(distance.x <= 2.0 * SURROUNDINGS_HALF_SIZE.x);
+                assert!(distance.y <= 2.0 * SURROUNDINGS_HALF_SIZE.y);
+            }
         }
     }
 }

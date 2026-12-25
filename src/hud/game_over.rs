@@ -1,24 +1,26 @@
-//! The panel shown over the play area once the player is dead.
+//! The panel shown over the play area once the player is dead, and has become a zombie.
 
 use bevy::prelude::*;
 
 use super::{format_score, text_font, ACCENT_COLOR, SCORE_COLOR, TITLE_COLOR, TITLE_SHADOW};
 use crate::game::{GameAssets, GameSet, GameState};
+use crate::player::Transformation;
 use crate::progression::Score;
 
 const TITLE_FONT_SIZE: f32 = 72.0;
 const FINAL_SCORE_FONT_SIZE: f32 = 32.0;
 const HINT_FONT_SIZE: f32 = 24.0;
 const HINT_COLOR: Color = Color::WHITE;
+/// Space below the panel
+const PANEL_MARGIN: f32 = 44.0;
 const PANEL_BACKGROUND_COLOR: Color = Color::srgba(0.0, 0.0, 0.0, 0.8);
 
 pub fn plugin(app: &mut App) {
     app.add_systems(Startup, spawn_game_over_panel_system)
         .add_systems(OnEnter(GameState::Playing), hide_game_over_panel_system)
-        .add_systems(OnEnter(GameState::GameOver), show_game_over_panel_system)
         .add_systems(
             Update,
-            update_final_score_system
+            (show_game_over_panel_system, update_final_score_system)
                 .in_set(GameSet::Presentation)
                 .run_if(in_state(GameState::GameOver)),
         );
@@ -36,13 +38,15 @@ fn spawn_game_over_panel_system(mut commands: Commands, assets: Res<GameAssets>)
     commands
         .spawn((
             GameOverPanel,
-            // Covers the window only to center the panel
+            // Covers the window only to place the panel: at the bottom, to not hide the player who
+            // walks around in the middle
             Node {
                 position_type: PositionType::Absolute,
                 width: Val::Percent(100.0),
                 height: Val::Percent(100.0),
                 justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
+                align_items: AlignItems::FlexEnd,
+                padding: UiRect::bottom(Val::Px(PANEL_MARGIN)),
                 ..Default::default()
             },
             // Hidden from the start: the game opens on the title screen
@@ -84,9 +88,15 @@ fn spawn_game_over_panel_system(mut commands: Commands, assets: Res<GameAssets>)
         });
 }
 
-fn show_game_over_panel_system(mut panel: Query<&mut Visibility, With<GameOverPanel>>) {
-    for mut visibility in panel.iter_mut() {
-        *visibility = Visibility::Inherited;
+/// Nothing shall hide the player while they turn into a zombie: wait until it is over
+fn show_game_over_panel_system(
+    transformations: Query<(), With<Transformation>>,
+    mut panel: Query<&mut Visibility, With<GameOverPanel>>,
+) {
+    if transformations.is_empty() {
+        for mut visibility in panel.iter_mut() {
+            visibility.set_if_neq(Visibility::Inherited);
+        }
     }
 }
 

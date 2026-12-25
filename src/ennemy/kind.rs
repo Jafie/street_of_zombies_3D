@@ -1,5 +1,6 @@
 //! The kinds of zombies: when they start to appear, and what makes them different.
 
+use bevy::prelude::*;
 use rand::seq::SliceRandom;
 use rand::Rng;
 
@@ -8,7 +9,7 @@ use crate::player::PLAYER_SPEED;
 use crate::progression::DIFFICULTY_LEVELS;
 
 /// A kind of zombie
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EnnemyKind {
     /// Follows the player slowly, and bites
     Walker,

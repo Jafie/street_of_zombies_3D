@@ -7,14 +7,15 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
-use super::{ai, Ennemy};
+use super::{ai, Ennemy, EnnemyKind};
 use crate::animation::WalkAnimation;
-use crate::combat::{ContactDamage, Faction, Health, Hit, Weapon};
-use crate::game::{clamp_to_arena, GameSet};
+use crate::combat::{Aim, ContactDamage, Faction, Health, Hit, Weapon};
+use crate::game::GameSet;
 use crate::math::{facing_rotation, ground_to_world, world_to_ground};
 use crate::model::{FlashingPart, ModelAssets};
-use crate::physics::{Hitbox, Movement};
+use crate::physics::{Body, Hitbox, Movement, Obstacles};
 use crate::progression::PointValue;
+use crate::wander::Wander;
 
 const FALL_DURATION_SECS: f32 = 0.45;
 /// Time spent lying on the ground before fading out
@@ -24,6 +25,8 @@ const FADE_DURATION_SECS: f32 = 0.6;
 const KNOCKBACK_DISTANCE: f32 = 50.0;
 /// How high the feet leave the ground during the fall
 const HOP_HEIGHT: f32 = 14.0;
+/// Radius of the feet of a corpse, which stay out of the obstacles
+const CORPSE_RADIUS: f32 = 10.0;
 /// Half the thickness of a model of normal size: keeps it on the ground, not in it, once it lies down
 const LYING_HEIGHT: f32 = 7.0;
 
@@ -43,14 +46,14 @@ pub(super) fn plugin(app: &mut App) {
 /// What makes a zombie alive for the rules of the game. Without them it is only a model: nothing
 /// hits it, and it makes room for another zombie.
 type Life = (
-    Ennemy,
-    Movement,
-    Hitbox,
+    (Ennemy, EnnemyKind),
+    (Movement, Aim),
+    (Hitbox, Body),
     Health,
     Faction,
     PointValue,
     ContactDamage,
-    ai::Chase,
+    (ai::Chase, Wander),
     Weapon,
     ai::ReloadCooldown,
     WalkAnimation,
@@ -65,12 +68,13 @@ struct Corpse {
 }
 
 impl Corpse {
-    /// The corpse of a zombie standing at `standing`, killed by a hit going along `hit_direction`
-    fn new(standing: Transform, hit_direction: Vec2) -> Self {
+    /// The corpse of a zombie standing at `standing`, killed by a hit going along `hit_direction`.
+    /// The obstacles stop it.
+    fn new(standing: Transform, hit_direction: Vec2, obstacles: &Obstacles) -> Self {
         let facing = world_to_ground(*standing.forward());
         let impact = hit_direction.normalize_or(-facing);
-        let position =
-            clamp_to_arena(world_to_ground(standing.translation) + impact * KNOCKBACK_DISTANCE);
+        let start = world_to_ground(standing.translation);
+        let position = obstacles.walk(start, start + impact * KNOCKBACK_DISTANCE, CORPSE_RADIUS);
 
         // Hit from the front it falls on its back, hit from behind it falls on its face
         let facing = if facing.dot(impact) > 0. {
@@ -149,6 +153,7 @@ fn transparent(material: StandardMaterial) -> StandardMaterial {
 fn turn_into_corpse_system(
     mut commands: Commands,
     mut hits: MessageReader<Hit>,
+    obstacles: Res<Obstacles>,
     ennemies: Query<&Transform, With<Ennemy>>,
 ) {
     for hit in hits.read().filter(|hit| hit.is_fatal) {
@@ -156,7 +161,7 @@ fn turn_into_corpse_system(
             commands
                 .entity(hit.target)
                 .remove::<Life>()
-                .insert(Corpse::new(*transform, hit.direction));
+                .insert(Corpse::new(*transform, hit.direction, &obstacles));
         }
     }
 }
@@ -227,6 +232,8 @@ fn fade_system(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::clamp_to_arena;
+    use crate::physics::Obstacle;
 
     const DEATH_DURATION_SECS: f32 = FALL_DURATION_SECS + LYING_DURATION_SECS + FADE_DURATION_SECS;
 
@@ -236,7 +243,7 @@ mod tests {
 
         Corpse {
             elapsed_secs,
-            ..Corpse::new(standing, Vec2::X)
+            ..Corpse::new(standing, Vec2::X, &Obstacles::default())
         }
     }
 
@@ -263,7 +270,7 @@ mod tests {
     #[test]
     fn corpse_keeps_its_size() {
         let standing = Transform::from_scale(Vec3::splat(1.5));
-        let mut corpse = Corpse::new(standing, Vec2::X);
+        let mut corpse = Corpse::new(standing, Vec2::X, &Obstacles::default());
 
         assert_eq!(corpse.transform().scale, standing.scale);
         corpse.elapsed_secs = FALL_DURATION_SECS;
@@ -282,8 +289,12 @@ mod tests {
 
     #[test]
     fn slow_hit_throws_as_far_as_a_fast_one() {
-        let slow = Corpse::new(Transform::default(), Vec2::new(0.1, 0.));
-        let fast = Corpse::new(Transform::default(), Vec2::X);
+        let slow = Corpse::new(
+            Transform::default(),
+            Vec2::new(0.1, 0.),
+            &Obstacles::default(),
+        );
+        let fast = Corpse::new(Transform::default(), Vec2::X, &Obstacles::default());
 
         assert_eq!(slow.lying.translation, fast.lying.translation);
     }
@@ -292,9 +303,21 @@ mod tests {
     fn corpse_stays_inside_the_arena() {
         let edge = clamp_to_arena(Vec2::new(5000., 0.));
         let standing = Transform::from_translation(ground_to_world(edge, 0.));
-        let corpse = Corpse::new(standing, Vec2::X);
+        let corpse = Corpse::new(standing, Vec2::X, &Obstacles::default());
 
         assert_eq!(world_to_ground(corpse.lying.translation), edge);
+    }
+
+    #[test]
+    fn corpse_is_not_thrown_into_a_wall() {
+        let wall = Obstacle::block(Vec2::new(40., 0.), Vec2::new(20., 200.), Vec2::X);
+        let corpse = Corpse::new(Transform::default(), Vec2::X, &Obstacles::new(&[wall]));
+
+        let position = world_to_ground(corpse.lying.translation);
+        assert!(
+            (position.x - (30. - CORPSE_RADIUS)).abs() < 1e-3,
+            "{position}"
+        );
     }
 
     #[test]
