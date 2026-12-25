@@ -15,6 +15,7 @@ mod lights;
 mod noise;
 mod palette;
 mod park;
+mod props;
 mod street;
 mod vehicle;
 

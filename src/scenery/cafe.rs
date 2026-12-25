@@ -3,13 +3,13 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
+use bevy::math::vec2 as at;
 use bevy::prelude::*;
 
 use super::blueprint::{random, Blueprint, EffectKind, LightKind, Pen};
-use super::house::fallen_chair;
 use super::palette::*;
-use super::park::{hedge, tree};
-use super::street::{bench, trash_can, tuft, STREET_HALF_SIZE};
+use super::props::{bench, fallen_chair, hedge, street_lamp, trash_can, tree, tuft};
+use super::street::STREET_HALF_SIZE;
 use super::vehicle::{self, State};
 use crate::game::ARENA_HALF_SIZE;
 
@@ -48,7 +48,6 @@ pub fn draw(blueprint: &mut Blueprint) {
 }
 
 fn draw_walls(pen: &mut Pen) {
-    let at = |x: f32, y: f32| Vec2::new(x, y);
     let half = SIZE / 2.0;
     pen.block(Vec2::ZERO, 0.0, SIZE + 16.0, 1.6, CONCRETE);
     pen.floor(Vec2::ZERO, 2.0, SIZE, KITCHEN_TILES);
@@ -91,11 +90,7 @@ fn draw_walls(pen: &mut Pen) {
     ] {
         for (y, length, height) in parts {
             let (center, size) = (at(side * half.x, y), at(WALL_THICKNESS, length));
-            if height > 44.0 {
-                pen.solid(center, size);
-            } else {
-                pen.low_solid(center, size);
-            }
+            pen.solid_up_to(center, size, height);
             pen.block(center, 0.0, size, height, wall);
             pen.block(center, 2.0, size + at(1.2, -2.0), height * 0.36, GREEN);
             pen.block(center, height, size + at(6.0, 2.0), 4.0, DARK_WOOD);
@@ -196,8 +191,6 @@ fn draw_sign(pen: &mut Pen) {
 
 /// The counter, the shelves and the tables
 fn draw_room(pen: &mut Pen) {
-    let at = |x: f32, y: f32| Vec2::new(x, y);
-
     // Counter, with the coffee machine and the cakes nobody will eat
     let counter = at(-70.0, 62.0);
     pen.low_solid(counter, at(190.0, 24.0));
@@ -345,7 +338,6 @@ fn cafe_table(pen: &mut Pen, is_fallen: bool) {
 
 /// In front of the café, under strings of lights
 fn draw_terrace(pen: &mut Pen) {
-    let at = |x: f32, y: f32| Vec2::new(x, y);
     let (width, depth) = (SIZE.x + 110.0, 190.0);
     let mut pen = pen.at(at(0.0, -SIZE.y / 2.0 - depth / 2.0 - 8.0), 0.0);
     pen.floor(Vec2::ZERO, 1.6, at(width, depth), TERRACE);
@@ -421,18 +413,11 @@ fn draw_terrace(pen: &mut Pen) {
 }
 
 fn draw_surroundings(pen: &mut Pen) {
-    let at = |x: f32, y: f32| Vec2::new(x, y);
     let (left, top) = (STREET_HALF_SIZE.x, -STREET_HALF_SIZE.y);
     let (right, bottom) = (ARENA_HALF_SIZE.x, -ARENA_HALF_SIZE.y);
 
     // A small square between the street and the café
-    let size = at(660.0, 162.0);
-    pen.floor(
-        at(left + size.x / 2.0, top - 40.0),
-        0.8,
-        at(size.x, 80.0),
-        TERRACE,
-    );
+    pen.floor(at(left + 330.0, top - 40.0), 0.8, at(660.0, 80.0), TERRACE);
     pen.floor(at(left + 125.0, -430.0), 0.8, at(250.0, 420.0), TERRACE);
 
     // Planters along the streets, with ways between them
@@ -510,9 +495,7 @@ fn draw_surroundings(pen: &mut Pen) {
 
 /// A box of flowers between two points
 fn planter(pen: &mut Pen, from: Vec2, to: Vec2) {
-    let along = to - from;
-    let length = along.length();
-    let mut pen = pen.at((from + to) / 2.0, along.to_angle());
+    let (mut pen, length) = pen.between(from, to);
     let size = Vec2::new(length, 22.0);
     pen.low_solid(Vec2::ZERO, size);
     pen.block(Vec2::ZERO, 0.0, size, 17.0, DARK_WOOD);
@@ -531,7 +514,6 @@ fn planter(pen: &mut Pen, from: Vec2, to: Vec2) {
 }
 
 fn draw_parking(pen: &mut Pen) {
-    let at = |x: f32, y: f32| Vec2::new(x, y);
     pen.floor(at(10.0, 0.0), 0.8, at(400.0, 430.0), ASPHALT.shaded(1.15));
     // Its way to the street
     pen.floor(
@@ -591,7 +573,7 @@ fn draw_parking(pen: &mut Pen) {
         trolley.block(at(x, y), 0.0, at(3.0, 2.0), 30.0, STEEL);
     }
 
-    super::street::street_lamp(
+    street_lamp(
         &mut pen.at(at(10.0, -212.0), FRAC_PI_2),
         LightKind::StreetLamp,
     );

@@ -19,9 +19,8 @@ use crate::model::{ModelAssets, PlayerLook};
 use crate::physics::{Body, Hitbox, Movement, Obstacles};
 use crate::player::{Player, Transformation, FIRE_BUTTON};
 use crate::progression::{PointValue, Score};
-use crate::soundtrack::SoundSwitch;
 use crate::voices;
-use crate::volume::{self, GameVolume};
+use crate::volume::{self, GameVolume, SoundSwitch};
 
 const FRAME: Duration = Duration::from_millis(16);
 const FRAMES_PER_SECOND: usize = 60;
@@ -49,7 +48,6 @@ fn game_in_the_city() -> App {
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<ButtonInput<Key>>()
         .init_resource::<ButtonInput<MouseButton>>()
-        .init_resource::<SoundSwitch>()
         .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME))
         .add_plugins((gameplay_plugin, hud::plugin, voices::plugin, volume::plugin));
     app.update();

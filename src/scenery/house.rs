@@ -3,13 +3,13 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
+use bevy::math::vec2 as at;
 use bevy::prelude::*;
 
-use super::blueprint::{random, Blueprint, LightKind, Pen};
+use super::blueprint::{random, Blueprint, LightKind, Pen, COVER_HEIGHT};
 use super::palette::*;
-use super::park::{dead_tree, pine};
-use super::street::{tuft, STREET_HALF_SIZE};
-use super::vehicle::debris;
+use super::props::{dead_tree, debris, fallen_chair, pine, tuft};
+use super::street::STREET_HALF_SIZE;
 use crate::game::ARENA_HALF_SIZE;
 
 /// Middle of the house
@@ -19,8 +19,6 @@ const SIZE: Vec2 = Vec2::new(450.0, 290.0);
 const WALL_THICKNESS: f32 = 13.0;
 /// Length of the pieces of wall that broke at the same height
 const PIECE_LENGTH: f32 = 25.0;
-/// Walls lower than this do not stop the projectiles
-const COVER_HEIGHT: f32 = 44.0;
 
 pub fn draw(blueprint: &mut Blueprint) {
     draw_garden(&mut blueprint.at(Vec2::ZERO, 0.0));
@@ -80,10 +78,8 @@ fn broken_wall(pen: &mut Pen, start: Vec2, angle: f32, heights: &[f32], paint: P
         let length = part.len() as f32 * PIECE_LENGTH;
         let center = Vec2::new(index as f32 * PIECE_LENGTH + length / 2.0, 0.0);
         let size = Vec2::new(length, WALL_THICKNESS);
-        if part[0] >= COVER_HEIGHT {
-            pen.solid(center, size);
-        } else if part[0] > 0.0 {
-            pen.low_solid(center, size);
+        if part[0] > 0.0 {
+            pen.solid_up_to(center, size, part[0]);
         }
         index += part.len();
     }
@@ -164,8 +160,6 @@ fn draw_walls(pen: &mut Pen) {
 
 /// What the family left behind
 fn draw_rooms(pen: &mut Pen) {
-    let at = |x: f32, y: f32| Vec2::new(x, y);
-
     // Bed, along the back wall
     let mut bed = pen.at(at(-178.0, 92.0), 0.0);
     bed.low_solid(Vec2::ZERO, at(54.0, 82.0));
@@ -247,21 +241,8 @@ fn draw_rooms(pen: &mut Pen) {
     }
 }
 
-pub fn fallen_chair(pen: &mut Pen) {
-    let mut pen = pen.tilted(Vec2::ZERO, 9.0, Quat::from_rotation_x(FRAC_PI_2));
-    pen.block(Vec2::ZERO, 0.0, Vec2::new(18.0, 18.0), 3.0, WOOD);
-    pen.block(Vec2::new(0.0, 8.0), 3.0, Vec2::new(18.0, 2.5), 20.0, WOOD);
-    for x in [-7.0, 7.0] {
-        for y in [-7.0, 7.0] {
-            pen.block(Vec2::new(x, y), -16.0, Vec2::splat(2.5), 16.0, WOOD);
-        }
-    }
-}
-
 /// The roof, the chimney and the fire
 fn draw_ruins(pen: &mut Pen) {
-    let at = |x: f32, y: f32| Vec2::new(x, y);
-
     // The chimney is still standing
     let chimney = at(-SIZE.x / 2.0 + 14.0, 26.0);
     pen.solid(chimney, at(44.0, 40.0));
@@ -334,7 +315,6 @@ fn draw_ruins(pen: &mut Pen) {
 }
 
 fn draw_garden(pen: &mut Pen) {
-    let at = |x: f32, y: f32| Vec2::new(x, y);
     let left = -ARENA_HALF_SIZE.x;
     let (street_x, street_y) = (-STREET_HALF_SIZE.x - 14.0, STREET_HALF_SIZE.y + 14.0);
 
@@ -431,7 +411,7 @@ fn draw_garden(pen: &mut Pen) {
         line.block(at(x, 0.0), 60.0 - height, at(width, 1.6), height, paint);
     }
 
-    // A tricycle, a mailbox
+    // Mailbox
     let mut mailbox = pen.at(at(-855.0, street_y + 4.0), 0.0);
     mailbox.low_round_solid(Vec2::ZERO, 6.0);
     mailbox.block(Vec2::ZERO, 0.0, Vec2::splat(4.0), 26.0, WOOD);
@@ -459,9 +439,7 @@ fn draw_garden(pen: &mut Pen) {
 }
 
 fn picket_fence(pen: &mut Pen, from: Vec2, to: Vec2) {
-    let along = to - from;
-    let length = along.length();
-    let mut pen = pen.at((from + to) / 2.0, along.to_angle());
+    let (mut pen, length) = pen.between(from, to);
     pen.low_solid(Vec2::ZERO, Vec2::new(length, 7.0));
 
     let paint = WHITE.shaded(0.85);

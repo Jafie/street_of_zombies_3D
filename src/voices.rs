@@ -8,7 +8,7 @@ use rand::Rng;
 use crate::combat::{Faction, Hit};
 use crate::game::{despawn_on_restart, GameAssets, GameSet};
 use crate::player::{Transformation, GROWL, SPASMS};
-use crate::soundtrack::SoundSwitch;
+use crate::volume::SoundSwitch;
 
 /// Heard over the music, even with all its layers
 const VOICE_VOLUME: Volume = Volume::Linear(0.3);

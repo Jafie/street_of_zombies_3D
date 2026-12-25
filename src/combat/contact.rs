@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 
-use crate::combat::{Faction, Health, Hit};
+use crate::combat::{hurt, Faction, Health, Hit};
 use crate::game::GameSet;
 use crate::math::world_to_ground;
 use crate::physics::Hitbox;
@@ -69,13 +69,9 @@ fn contact_hit_system(
         );
 
         if let Some((attacker_transform, _, _, damage, _)) = touching {
-            health.take_damage(damage.0);
+            let direction = position - world_to_ground(attacker_transform.translation);
+            hurt(target, &mut health, damage.0, direction, &mut hits);
             protection.remaining_secs = PROTECTION_SECS;
-            hits.write(Hit {
-                target,
-                direction: position - world_to_ground(attacker_transform.translation),
-                is_fatal: health.is_dead(),
-            });
         }
     }
 }

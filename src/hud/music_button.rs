@@ -10,7 +10,7 @@ use super::{
     SOUND_ON_COLOR,
 };
 use crate::game::{GameAssets, GameSet};
-use crate::soundtrack::SoundSwitch;
+use crate::volume::SoundSwitch;
 
 /// Character typed to cut the sound. Matched on what the key types and not on its position, which
 /// is not the same on every keyboard layout.

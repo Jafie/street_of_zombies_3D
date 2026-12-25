@@ -12,7 +12,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::AsBindGroup;
 use bevy::shader::ShaderRef;
 
-use super::blueprint::{LightKind, Placed};
+use super::blueprint::{LightKind, PlacedLight};
 use crate::game::GameSet;
 use crate::math::ground_to_world;
 use crate::player::Player;
@@ -218,7 +218,7 @@ pub fn spawn_lights(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<BeamMaterial>,
-    lights: &[Placed<LightKind>],
+    lights: &[PlacedLight],
 ) {
     let beam = meshes.add(beam_mesh());
     let warm_beam = materials.add(BeamMaterial {
@@ -253,7 +253,7 @@ pub fn spawn_lights(
                 commands.spawn((point_light(1.0, 0.64, 0.32, 2.1e8, 170.0), transform));
             }
             LightKind::Fire => {
-                let fire = point_light(1.0, 0.38, 0.09, 6.3e8 * light.scale, 260.0);
+                let fire = point_light(1.0, 0.38, 0.09, 6.3e8, 260.0);
                 let intensity = FullIntensity(fire.intensity);
                 let flicker = Flicker::Fire {
                     phase: flicker_phase.rem_euclid(2.0 * PI),

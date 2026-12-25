@@ -3,11 +3,13 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
+use bevy::math::vec2 as at;
 use bevy::prelude::*;
 
 use super::blueprint::{random, Blueprint, LightKind, Pen};
 use super::palette::*;
-use super::street::{barrier, traffic_cone, tuft, STREET_HALF_SIZE};
+use super::props::{barrier, traffic_cone, tuft};
+use super::street::STREET_HALF_SIZE;
 use super::vehicle::wheel;
 use crate::game::ARENA_HALF_SIZE;
 
@@ -26,7 +28,6 @@ pub fn draw(blueprint: &mut Blueprint) {
 
 /// The earth, the tracks of the trucks and the fence around
 fn draw_site(pen: &mut Pen) {
-    let at = |x: f32, y: f32| Vec2::new(x, y);
     let (right, top) = (ARENA_HALF_SIZE.x, ARENA_HALF_SIZE.y);
     let (left, bottom) = (STREET_HALF_SIZE.x, STREET_HALF_SIZE.y);
     let size = at(right - left + 40.0, top - bottom + 40.0);
@@ -120,9 +121,7 @@ fn draw_site(pen: &mut Pen) {
 
 /// Orange nets between posts, with a warning light from time to time
 fn site_fence(pen: &mut Pen, from: Vec2, to: Vec2) {
-    let along = to - from;
-    let length = along.length();
-    let mut pen = pen.at((from + to) / 2.0, along.to_angle());
+    let (mut pen, length) = pen.between(from, to);
     pen.low_solid(Vec2::ZERO, Vec2::new(length, 8.0));
 
     let count = (length / 62.0).round().max(1.0) as u32;
@@ -149,7 +148,6 @@ fn site_fence(pen: &mut Pen, from: Vec2, to: Vec2) {
 }
 
 fn draw_building(pen: &mut Pen) {
-    let at = |x: f32, y: f32| Vec2::new(x, y);
     pen.block(Vec2::ZERO, 0.0, BUILDING_SIZE + 10.0, 1.6, CONCRETE);
     pen.floor(Vec2::ZERO, 2.0, BUILDING_SIZE, CONCRETE_FLOOR);
 
@@ -163,11 +161,7 @@ fn draw_building(pen: &mut Pen) {
                 (_, 0) => 66.0,
                 _ => COLUMN_HEIGHT,
             };
-            if height > 44.0 {
-                pen.solid(position, Vec2::splat(24.0));
-            } else {
-                pen.low_solid(position, Vec2::splat(24.0));
-            }
+            pen.solid_up_to(position, Vec2::splat(24.0), height);
             pen.block(position, 0.0, Vec2::splat(24.0), height, CONCRETE);
             for (x, y) in [(-7.0, -7.0), (7.0, -7.0), (-7.0, 7.0), (7.0, 7.0)] {
                 let foot = (position + at(x, y)).extend(height);
@@ -639,8 +633,6 @@ fn floodlight(pen: &mut Pen) {
 }
 
 fn draw_supplies(pen: &mut Pen) {
-    let at = |x: f32, y: f32| Vec2::new(x, y);
-
     // Heaps of sand and gravel
     for (x, y, width, height, paint) in [
         (300.0, 372.0, 128.0, 66.0, SAND),

@@ -43,7 +43,7 @@ impl Paint {
         Paint::with(Surface::Plain, 0.0, red, green, blue)
     }
 
-    pub const fn with(surface: Surface, detail: f32, red: f32, green: f32, blue: f32) -> Self {
+    const fn with(surface: Surface, detail: f32, red: f32, green: f32, blue: f32) -> Self {
         Paint {
             red,
             green,

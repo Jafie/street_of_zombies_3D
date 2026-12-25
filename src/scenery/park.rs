@@ -2,11 +2,13 @@
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
+use bevy::math::vec2 as at;
 use bevy::prelude::*;
 
 use super::blueprint::{random, Blueprint, EffectKind, LightKind, Pen};
 use super::palette::*;
-use super::street::{bench, trash_can, tuft, STREET_HALF_SIZE};
+use super::props::{bench, hedge, pine, trash_can, tree, tuft};
+use super::street::STREET_HALF_SIZE;
 use crate::game::ARENA_HALF_SIZE;
 
 const PATH_HEIGHT: f32 = 0.6;
@@ -72,13 +74,8 @@ fn draw_paths(pen: &mut Pen) {
         ),
         (Vec2::new(-1180.0, PLACE.y), Vec2::new(left - 60.0, PLACE.y)),
     ] {
-        let along = to - from;
-        pen.at((from + to) / 2.0, along.to_angle()).floor(
-            Vec2::ZERO,
-            PATH_HEIGHT,
-            Vec2::new(along.length(), 62.0),
-            GRAVEL,
-        );
+        let (mut path, length) = pen.between(from, to);
+        path.floor(Vec2::ZERO, PATH_HEIGHT, Vec2::new(length, 62.0), GRAVEL);
     }
 }
 
@@ -126,29 +123,6 @@ fn draw_hedges(pen: &mut Pen) {
     }
 }
 
-pub fn hedge(pen: &mut Pen, from: Vec2, to: Vec2) {
-    let along = to - from;
-    let length = along.length();
-    let mut pen = pen.at((from + to) / 2.0, along.to_angle());
-    pen.low_solid(Vec2::ZERO, Vec2::new(length, 20.0));
-
-    let count = (length / 38.0).ceil() as u32;
-    let step = length / count as f32;
-    for index in 0..count {
-        let x = (index as f32 + 0.5) * step - length / 2.0;
-        let height = 23.0 + 7.0 * random(index as f32, from.x + to.y);
-        let size = Vec2::new(step + 1.0, 22.0);
-        pen.taper(
-            Vec2::new(x, 0.0),
-            0.0,
-            size,
-            size - Vec2::new(4.0, 6.0),
-            height,
-            HEDGE,
-        );
-    }
-}
-
 /// The round place in the middle, with its fountain
 fn draw_place(pen: &mut Pen) {
     let mut pen = pen.at(PLACE, 0.0);
@@ -182,7 +156,7 @@ fn draw_place(pen: &mut Pen) {
 }
 
 /// A small lamp on a post
-pub fn lantern(pen: &mut Pen, is_lit: bool) {
+fn lantern(pen: &mut Pen, is_lit: bool) {
     pen.low_round_solid(Vec2::ZERO, 5.0);
     pen.drum(Vec2::ZERO, 0.0, (11.0, 7.0), 7.0, 6, METAL);
     pen.drum(Vec2::ZERO, 7.0, (4.5, 3.5), 62.0, 6, METAL);
@@ -203,8 +177,6 @@ pub fn lantern(pen: &mut Pen, is_lit: bool) {
 
 fn draw_playground(pen: &mut Pen) {
     let mut pen = pen.at(PLAYGROUND, 0.0);
-    let at = |x: f32, y: f32| Vec2::new(x, y);
-
     // Soft floor in large colored shapes, between wooden beams
     pen.floor(Vec2::ZERO, 1.0, at(500.0, 330.0), BLUE.shaded(0.62));
     pen.stain(at(-150.0, 70.0), 1.4, at(230.0, 190.0), GREEN.shaded(0.9));
@@ -525,89 +497,9 @@ fn draw_pond(pen: &mut Pen) {
     pen.effect(EffectKind::Fireflies, Vec2::new(0.0, 30.0), 24.0, 1.0);
 }
 
-/// A leafy tree
-pub fn tree(pen: &mut Pen, size: f32) {
-    pen.low_round_solid(Vec2::ZERO, 9.0 * size);
-    pen.drum(
-        Vec2::ZERO,
-        0.0,
-        (19.0 * size, 11.0 * size),
-        48.0 * size,
-        6,
-        DARK_WOOD,
-    );
-    for (x, y, bottom, width, paint) in [
-        (0.0, 0.0, 36.0, 84.0, LEAVES),
-        (17.0, 9.0, 62.0, 60.0, LEAVES.shaded(1.15)),
-        (-19.0, -5.0, 56.0, 56.0, LEAVES.shaded(0.9)),
-        (0.0, 3.0, 88.0, 44.0, LEAVES.shaded(1.25)),
-    ] {
-        pen.boulder(
-            Vec2::new(x, y) * size,
-            bottom * size,
-            Vec3::new(width, width, width * 0.7) * size,
-            paint,
-        );
-    }
-}
-
-/// A pine tree
-pub fn pine(pen: &mut Pen, size: f32) {
-    pen.low_round_solid(Vec2::ZERO, 8.0 * size);
-    pen.drum(
-        Vec2::ZERO,
-        0.0,
-        (13.0 * size, 9.0 * size),
-        32.0 * size,
-        6,
-        DARK_WOOD,
-    );
-    for (bottom, diameter, height, shade) in [
-        (24.0, 82.0, 48.0, 0.9),
-        (52.0, 64.0, 44.0, 1.05),
-        (80.0, 44.0, 46.0, 1.2),
-    ] {
-        pen.drum(
-            Vec2::ZERO,
-            bottom * size,
-            (diameter * size, 2.0),
-            height * size,
-            8,
-            PINE.shaded(shade),
-        );
-    }
-}
-
-/// A tree that lost everything but its branches
-pub fn dead_tree(pen: &mut Pen, size: f32) {
-    pen.low_round_solid(Vec2::ZERO, 8.0 * size);
-    let paint = DARK_WOOD.shaded(0.75);
-    let point = |x: f32, y: f32, z: f32| Vec3::new(x, y, z) * size;
-    pen.drum(
-        Vec2::ZERO,
-        0.0,
-        (16.0 * size, 9.0 * size),
-        52.0 * size,
-        6,
-        paint,
-    );
-    for (from, to, diameter) in [
-        (point(0.0, 0.0, 50.0), point(7.0, 4.0, 96.0), 7.0),
-        (point(0.0, 0.0, 44.0), point(-30.0, 8.0, 78.0), 5.5),
-        (point(-18.0, 5.0, 65.0), point(-24.0, -14.0, 92.0), 3.5),
-        (point(2.0, 1.0, 58.0), point(30.0, -12.0, 88.0), 5.0),
-        (point(17.0, -6.0, 74.0), point(38.0, 6.0, 84.0), 3.0),
-        (point(5.0, 3.0, 82.0), point(-8.0, 14.0, 112.0), 3.5),
-    ] {
-        pen.rod(from, to, diameter * size, 5, paint);
-    }
-}
-
 fn draw_details(pen: &mut Pen) {
-    let at = |x: f32, y: f32| Vec2::new(x, y);
-
     // Picnic tables, one with what is left of the meal
-    for (x, y, angle) in [(-330.0, -480.0 - 80.0, 0.3), (-770.0, -640.0, -0.2)] {
+    for (x, y, angle) in [(-330.0, -560.0, 0.3), (-770.0, -640.0, -0.2)] {
         let mut pen = pen.at(at(x, y), angle);
         pen.low_solid(Vec2::ZERO, at(74.0, 58.0));
         pen.block(Vec2::ZERO, 24.0, at(74.0, 28.0), 3.5, WOOD);

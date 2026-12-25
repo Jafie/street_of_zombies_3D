@@ -19,7 +19,7 @@ use crate::physics::{Hitbox, Movement};
 use crate::wander::Wander;
 
 /// Time the player takes to become a zombie
-pub const TRANSFORMATION_SECS: f32 = 4.0;
+const TRANSFORMATION_SECS: f32 = 4.0;
 /// When their body jerks, in seconds after their death
 pub const SPASMS: [f32; 3] = [1.0, 1.75, 2.45];
 /// When they throw their head back

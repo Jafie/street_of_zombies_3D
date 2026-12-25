@@ -9,8 +9,8 @@ use bevy::prelude::*;
 
 use super::blueprint::{random, Blueprint, Pen};
 use super::palette::*;
-use super::park::{pine, tree};
-use super::street::{barrier, STREET_HALF_SIZE};
+use super::props::{barrier, pine, tree};
+use super::street::STREET_HALF_SIZE;
 use super::vehicle::{self, State};
 use crate::game::ARENA_HALF_SIZE;
 

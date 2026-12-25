@@ -17,7 +17,7 @@ use bevy::render::render_resource::{
 };
 use bevy::shader::ShaderRef;
 
-use super::blueprint::{random, EffectKind, Placed};
+use super::blueprint::{random, EffectKind, PlacedEffect};
 use crate::math::ground_to_world;
 
 pub fn plugin(app: &mut App) {
@@ -233,7 +233,7 @@ pub fn spawn_effects(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<EffectMaterial>,
-    effects: &[Placed<EffectKind>],
+    effects: &[PlacedEffect],
 ) {
     let mut models = BTreeMap::new();
 

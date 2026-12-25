@@ -4,7 +4,7 @@
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
-use crate::combat::{Faction, Health, Hit};
+use crate::combat::{hurt, Faction, Health, Hit};
 use crate::game::{despawn_on_restart, GameSet};
 use crate::math::{ground_to_world, world_to_ground};
 use crate::model::ModelAssets;
@@ -118,19 +118,20 @@ pub(super) fn explosion_hit_system(
         for (target, target_transform, hitbox, target_faction, mut health) in targets.iter_mut() {
             let target_position = world_to_ground(target_transform.translation);
 
-            if faction.is_hostile_to(*target_faction)
-                && !health.is_dead()
+            if faction.can_hurt(*target_faction, &health)
                 && !explosion.reached.contains(&target)
                 && hitbox.touches_circle(target_position, center, explosion.radius())
             {
                 explosion.reached.push(target);
-                health.take_damage(explosion.blast.damage);
-                hits.write(Hit {
+                // Thrown away from the explosion
+                let direction = target_position - center;
+                hurt(
                     target,
-                    // Thrown away from the explosion
-                    direction: target_position - center,
-                    is_fatal: health.is_dead(),
-                });
+                    &mut health,
+                    explosion.blast.damage,
+                    direction,
+                    &mut hits,
+                );
             }
         }
     }

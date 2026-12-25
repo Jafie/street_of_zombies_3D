@@ -9,7 +9,7 @@ use crate::bonus::{BonusRemaining, BonusSlot, BonusStatus};
 use crate::combat::{Health, Weapon};
 use crate::game::{GameAssets, GameSet};
 use crate::player::Player;
-use crate::progression::{Difficulty, Score};
+use crate::progression::{Difficulty, Score, DIFFICULTY_LEVELS};
 
 /// Height of the bar at the top of the window
 const TOP_BAND_HEIGHT: f32 = 43.0;
@@ -40,8 +40,8 @@ const EMPTY_HEART_COLOR: Color = Color::srgb(0.4, 0.4, 0.45);
 const PERCENT_COLOR: Color = Color::WHITE;
 const PROGRESS_TRACK_COLOR: Color = Color::srgb(0.15, 0.15, 0.18);
 const BONUS_COLOR: Color = Color::srgb(0.3, 0.85, 1.0);
-/// One color per difficulty level, from calm green to deadly purple. Higher levels use the last.
-const LEVEL_COLORS: [Color; 6] = [
+/// One color per difficulty level, from calm green to deadly purple
+const LEVEL_COLORS: [Color; DIFFICULTY_LEVELS] = [
     Color::srgb(0.35, 0.85, 0.35),
     Color::srgb(0.65, 0.9, 0.3),
     Color::srgb(1.0, 0.8, 0.2),
@@ -140,7 +140,7 @@ fn spawn_difficulty_group(bar: &mut ChildSpawnerCommands, assets: &GameAssets) {
                 ScoreboardText::DifficultyName,
                 &assets.font,
                 VALUE_FONT_SIZE,
-                level_color(0),
+                LEVEL_COLORS[0],
             ),
             Node {
                 min_width: Val::Px(DIFFICULTY_NAME_WIDTH),
@@ -176,7 +176,7 @@ fn spawn_progress_group(bar: &mut ChildSpawnerCommands, assets: &GameAssets) {
                         border_radius: BorderRadius::all(Val::Px(PROGRESS_BAR_HEIGHT / 2.0)),
                         ..Default::default()
                     },
-                    BackgroundColor(level_color(0)),
+                    BackgroundColor(LEVEL_COLORS[0]),
                 ));
             });
         group.spawn((
@@ -354,7 +354,7 @@ impl ScoreboardView {
             full_hearts,
             empty_hearts,
             difficulty_name: difficulty.name(),
-            difficulty_color: level_color(difficulty.level()),
+            difficulty_color: LEVEL_COLORS[difficulty.level() as usize],
             difficulty_percent: difficulty_percent_text(percent_until_next_level),
             // Full once the maximum level is reached
             progress_percent: percent_until_next_level.unwrap_or(100) as f32,
@@ -384,10 +384,6 @@ fn hearts(health: u32, max_health: u32) -> (String, String) {
         std::iter::repeat_n(FULL_HEART, full_count).collect(),
         std::iter::repeat_n(EMPTY_HEART, empty_count).collect(),
     )
-}
-
-fn level_color(level: u32) -> Color {
-    LEVEL_COLORS[(level as usize).min(LEVEL_COLORS.len() - 1)]
 }
 
 /// # Arguments
@@ -429,17 +425,6 @@ mod tests {
     #[test]
     fn hearts_when_dead_test() {
         assert_eq!(hearts(0, 5), (String::new(), "♡♡♡♡♡".to_string()));
-    }
-
-    #[test]
-    fn level_color_per_level_test() {
-        assert_eq!(level_color(0), LEVEL_COLORS[0]);
-        assert_eq!(level_color(3), LEVEL_COLORS[3]);
-    }
-
-    #[test]
-    fn level_color_past_the_last_level_test() {
-        assert_eq!(level_color(99), LEVEL_COLORS[LEVEL_COLORS.len() - 1]);
     }
 
     #[test]

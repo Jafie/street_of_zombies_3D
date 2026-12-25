@@ -11,8 +11,7 @@ use super::{
     SOUND_CONTROL_MARGIN, SOUND_CONTROL_Z_INDEX, SOUND_OFF_COLOR, SOUND_ON_COLOR,
 };
 use crate::game::GameSet;
-use crate::soundtrack::SoundSwitch;
-use crate::volume::GameVolume;
+use crate::volume::{GameVolume, SoundSwitch};
 
 /// Fixed, so the mute button can be placed next to it
 pub(super) const PANEL_WIDTH: f32 = 170.0;

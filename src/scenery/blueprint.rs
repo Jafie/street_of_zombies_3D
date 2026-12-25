@@ -24,6 +24,15 @@ const GROUND_SHADE: f32 = 0.55;
 const SHADE_HEIGHT: f32 = 34.0;
 /// How much the shapes of the same color differ from one another
 const COLOR_VARIATION: f32 = 0.07;
+/// The projectiles fly over whatever is lower than this
+pub const COVER_HEIGHT: f32 = 44.0;
+/// The corners of a square, counterclockwise from its center
+const SQUARE: [Vec2; 4] = [
+    Vec2::NEG_ONE,
+    Vec2::new(1.0, -1.0),
+    Vec2::ONE,
+    Vec2::new(-1.0, 1.0),
+];
 
 /// A source of light
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,13 +65,21 @@ pub enum EffectKind {
     Fireflies,
 }
 
-/// A light or an effect, somewhere above the ground
+/// A light, somewhere above the ground
 #[derive(Clone, Copy, Debug)]
-pub struct Placed<Kind> {
-    pub kind: Kind,
+pub struct PlacedLight {
+    pub kind: LightKind,
     pub position: Vec2,
     pub height: f32,
-    /// How large an effect is, or how strong a light is, 1 being normal
+}
+
+/// An effect, somewhere above the ground
+#[derive(Clone, Copy, Debug)]
+pub struct PlacedEffect {
+    pub kind: EffectKind,
+    pub position: Vec2,
+    pub height: f32,
+    /// How large it is, 1 being normal
     pub scale: f32,
 }
 
@@ -72,8 +89,8 @@ pub struct Blueprint {
     pub ground: Geometry,
     chunks: BTreeMap<(i32, i32), Geometry>,
     pub obstacles: Vec<Obstacle>,
-    pub lights: Vec<Placed<LightKind>>,
-    pub effects: Vec<Placed<EffectKind>>,
+    pub lights: Vec<PlacedLight>,
+    pub effects: Vec<PlacedEffect>,
 }
 
 impl Blueprint {
@@ -171,6 +188,14 @@ impl Pen<'_> {
         self.within(frame(position, angle))
     }
 
+    /// Draw something long between two positions, such as a fence: along x, and around its middle. Also
+    /// gives its length.
+    pub fn between(&mut self, from: Vec2, to: Vec2) -> (Pen<'_>, f32) {
+        let along = to - from;
+
+        (self.at((from + to) / 2.0, along.to_angle()), along.length())
+    }
+
     /// Draw something lifted by `height` and tilted, such as what fell down
     pub fn tilted(&mut self, position: Vec2, height: f32, rotation: Quat) -> Pen<'_> {
         self.within(Affine3A::from_rotation_translation(
@@ -240,22 +265,10 @@ impl Pen<'_> {
         paint: Paint,
     ) {
         let ring = |size: Vec2, height: f32| {
-            [
-                Vec2::NEG_ONE,
-                Vec2::new(1.0, -1.0),
-                Vec2::ONE,
-                Vec2::new(-1.0, 1.0),
-            ]
-            .map(|corner| (center + corner * size / 2.0).extend(height))
+            SQUARE.map(|corner| (center + corner * size / 2.0).extend(height))
         };
 
-        self.stack(
-            &[
-                ring(size, bottom).to_vec(),
-                ring(top_size, bottom + height).to_vec(),
-            ],
-            paint,
-        );
+        self.join(&ring(size, bottom), &ring(top_size, bottom + height), paint);
     }
 
     /// A round shape standing up, of another diameter at its top: a post, a cone, a parasol
@@ -268,14 +281,15 @@ impl Pen<'_> {
         sides: u32,
         paint: Paint,
     ) {
-        let ring = |diameter: f32, height: f32| {
+        let ring = |diameter: f32, height: f32| -> Vec<Vec3> {
             circle(sides)
                 .map(|direction| (center + direction * diameter / 2.0).extend(height))
                 .collect()
         };
 
-        self.stack(
-            &[ring(diameter, bottom), ring(top_diameter, bottom + height)],
+        self.join(
+            &ring(diameter, bottom),
+            &ring(top_diameter, bottom + height),
             paint,
         );
     }
@@ -297,7 +311,7 @@ impl Pen<'_> {
         } else {
             (diameter / 2.0, 0.0)
         };
-        let ring = |center: Vec3| {
+        let ring = |center: Vec3| -> Vec<Vec3> {
             circle(sides)
                 .map(|direction| {
                     let direction = Vec2::from_angle(turn).rotate(direction);
@@ -306,28 +320,18 @@ impl Pen<'_> {
                 .collect()
         };
 
-        self.stack(&[ring(from), ring(to)], paint);
+        self.join(&ring(from), &ring(to), paint);
     }
 
-    /// Join rings of points, from the bottom to the top, and close both ends
-    fn stack(&mut self, rings: &[Vec<Vec3>], paint: Paint) {
-        let points = || rings.iter().flatten();
+    /// Join two rings of as many points, and close both ends
+    fn join(&mut self, bottom: &[Vec3], top: &[Vec3], paint: Paint) {
+        let points = || bottom.iter().chain(top);
         let center = points().sum::<Vec3>() / points().count() as f32;
-        let (Some(first), Some(last)) = (rings.first(), rings.last()) else {
-            return;
-        };
 
-        let mut faces = vec![first.iter().rev().copied().collect(), last.clone()];
-        for pair in rings.windows(2) {
-            for index in 0..pair[0].len() {
-                let next = (index + 1) % pair[0].len();
-                faces.push(vec![
-                    pair[0][index],
-                    pair[0][next],
-                    pair[1][next],
-                    pair[1][index],
-                ]);
-            }
+        let mut faces = vec![bottom.iter().rev().copied().collect(), top.to_vec()];
+        for index in 0..bottom.len() {
+            let next = (index + 1) % bottom.len();
+            faces.push(vec![bottom[index], bottom[next], top[next], top[index]]);
         }
         // The end of a cone or of a roof has no surface
         faces.retain(|face: &Vec<Vec3>| area(face).length() > 0.01);
@@ -366,13 +370,7 @@ impl Pen<'_> {
 
     /// A rectangle lying on the ground, `height` above it to cover what is below
     pub fn floor(&mut self, center: Vec2, height: f32, size: Vec2, paint: Paint) {
-        let corners = [
-            Vec2::NEG_ONE,
-            Vec2::new(1.0, -1.0),
-            Vec2::ONE,
-            Vec2::new(-1.0, 1.0),
-        ]
-        .map(|corner| center + corner * size / 2.0);
+        let corners = SQUARE.map(|corner| center + corner * size / 2.0);
 
         self.polygon(&corners, height, paint);
     }
@@ -433,6 +431,15 @@ impl Pen<'_> {
         self.lower_last_obstacle();
     }
 
+    /// Stop the characters on a rectangle, and the projectiles too if it is high enough
+    pub fn solid_up_to(&mut self, center: Vec2, size: Vec2, height: f32) {
+        if height >= COVER_HEIGHT {
+            self.solid(center, size);
+        } else {
+            self.low_solid(center, size);
+        }
+    }
+
     /// Stop the characters on a disc. The projectiles pass over it, or next to it when it is a post.
     pub fn low_round_solid(&mut self, center: Vec2, radius: f32) {
         let obstacle = Obstacle::disc(self.on_map(center), radius);
@@ -448,17 +455,16 @@ impl Pen<'_> {
 
     pub fn light(&mut self, kind: LightKind, position: Vec2, height: f32) {
         let position = self.on_map(position);
-        self.blueprint.lights.push(Placed {
+        self.blueprint.lights.push(PlacedLight {
             kind,
             position,
             height,
-            scale: 1.0,
         });
     }
 
     pub fn effect(&mut self, kind: EffectKind, position: Vec2, height: f32, scale: f32) {
         let position = self.on_map(position);
-        self.blueprint.effects.push(Placed {
+        self.blueprint.effects.push(PlacedEffect {
             kind,
             position,
             height,

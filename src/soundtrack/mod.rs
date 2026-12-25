@@ -7,6 +7,7 @@ use bevy::prelude::*;
 
 use crate::game::{GameAssets, GameSet, GameState};
 use crate::progression::Difficulty;
+use crate::volume::SoundSwitch;
 use mixer::{LayeredMusic, LayersPlaying};
 
 const SOUNDTRACK_VOLUME: Volume = Volume::Linear(0.7);
@@ -16,7 +17,6 @@ const LAYERS_OUTSIDE_A_GAME: usize = 1;
 pub fn plugin(app: &mut App) {
     app.add_audio_source::<LayeredMusic>()
         .init_resource::<LayersPlaying>()
-        .init_resource::<SoundSwitch>()
         .add_systems(
             Update,
             (
@@ -27,28 +27,6 @@ pub fn plugin(app: &mut App) {
             )
                 .in_set(GameSet::Presentation),
         );
-}
-
-/// Whether the player wants sound: the music and the cries. Kept from one game to the next.
-#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SoundSwitch {
-    is_on: bool,
-}
-
-impl Default for SoundSwitch {
-    fn default() -> Self {
-        SoundSwitch { is_on: true }
-    }
-}
-
-impl SoundSwitch {
-    pub fn is_on(&self) -> bool {
-        self.is_on
-    }
-
-    pub fn toggle(&mut self) {
-        self.is_on = !self.is_on;
-    }
 }
 
 /// Number of layers to play: one more per difficulty level
@@ -108,18 +86,6 @@ mod tests {
     use super::*;
     use crate::game::SOUNDTRACK_LAYER_PATHS;
     use crate::progression::MAX_DIFFICULTY_LEVEL;
-
-    #[test]
-    fn music_switch_test() {
-        let mut music = SoundSwitch::default();
-        assert!(music.is_on());
-
-        music.toggle();
-        assert!(!music.is_on());
-
-        music.toggle();
-        assert!(music.is_on());
-    }
 
     #[test]
     fn each_level_adds_a_layer_test() {

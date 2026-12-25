@@ -6,6 +6,7 @@ use bevy::prelude::*;
 
 use super::blueprint::{LightKind, Pen};
 use super::palette::*;
+use super::props::debris;
 
 /// What happened to a car
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,6 +21,12 @@ pub enum State {
     Overturned,
 }
 
+impl State {
+    fn is_burnt(self) -> bool {
+        matches!(self, State::Burning | State::Burnt)
+    }
+}
+
 /// Length and width of a car
 const CAR_SIZE: Vec2 = Vec2::new(122.0, 54.0);
 const CAR_HEIGHT: f32 = 47.0;
@@ -27,8 +34,7 @@ const WHEEL_DIAMETER: f32 = 22.0;
 
 pub fn car(pen: &mut Pen, paint: Paint, state: State) {
     pen.solid(Vec2::ZERO, CAR_SIZE - 6.0);
-    let is_burnt = matches!(state, State::Burning | State::Burnt);
-    if is_burnt {
+    if state.is_burnt() {
         pen.stain(Vec2::new(4.0, 0.0), 1.2, Vec2::new(190.0, 120.0), ASH);
     }
 
@@ -57,7 +63,7 @@ pub fn car(pen: &mut Pen, paint: Paint, state: State) {
 }
 
 fn car_model(pen: &mut Pen, paint: Paint, state: State) {
-    let is_burnt = matches!(state, State::Burning | State::Burnt);
+    let is_burnt = state.is_burnt();
     let paint = if is_burnt { CHARRED.shaded(1.5) } else { paint };
     let glass = if is_burnt { CHARRED } else { GLASS };
     let body = Vec2::new(CAR_SIZE.x, CAR_SIZE.y - 4.0);
@@ -158,23 +164,9 @@ pub fn wheel(pen: &mut Pen, center: Vec2, diameter: f32, is_burnt: bool) {
     );
 }
 
-/// Small pieces scattered around, `reach` being how far
-pub fn debris(pen: &mut Pen, reach: f32, paint: Paint) {
-    for index in 0..9 {
-        let turn = index as f32 * 2.4;
-        let position = Vec2::from_angle(turn) * reach * (0.55 + 0.05 * index as f32);
-        pen.at(position, turn * 3.0).block(
-            Vec2::ZERO,
-            0.0,
-            Vec2::new(6.0 + index as f32 % 4.0, 4.0),
-            2.5,
-            paint,
-        );
-    }
-}
-
-pub fn taxi(pen: &mut Pen, state: State) {
-    car(pen, YELLOW, state);
+/// A yellow car with a sign on its roof, left in a hurry
+pub fn taxi(pen: &mut Pen) {
+    car(pen, YELLOW, State::Abandoned);
     let sign = Paint {
         detail: 1.6,
         ..WARM_WINDOW

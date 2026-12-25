@@ -1,4 +1,4 @@
-//! The volume of the whole game, music and cries.
+//! What the player chooses to hear, music and cries: the volume, and whether there is any sound.
 
 use bevy::audio::{GlobalVolume, Volume};
 use bevy::prelude::*;
@@ -8,6 +8,7 @@ use crate::game::GameSet;
 pub fn plugin(app: &mut App) {
     app.init_resource::<GlobalVolume>()
         .init_resource::<GameVolume>()
+        .init_resource::<SoundSwitch>()
         .add_systems(
             Update,
             apply_volume_system
@@ -42,6 +43,28 @@ impl GameVolume {
     }
 }
 
+/// Whether the player wants sound: the music and the cries. Kept from one game to the next.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SoundSwitch {
+    is_on: bool,
+}
+
+impl Default for SoundSwitch {
+    fn default() -> Self {
+        SoundSwitch { is_on: true }
+    }
+}
+
+impl SoundSwitch {
+    pub fn is_on(&self) -> bool {
+        self.is_on
+    }
+
+    pub fn toggle(&mut self) {
+        self.is_on = !self.is_on;
+    }
+}
+
 /// Change the volume of the sounds to come and of those already playing: Bevy only applies its
 /// global volume to a sound when it starts.
 fn apply_volume_system(
@@ -58,6 +81,18 @@ fn apply_volume_system(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sound_switch_test() {
+        let mut sound = SoundSwitch::default();
+        assert!(sound.is_on());
+
+        sound.toggle();
+        assert!(!sound.is_on());
+
+        sound.toggle();
+        assert!(sound.is_on());
+    }
 
     #[test]
     fn full_volume_changes_nothing_test() {

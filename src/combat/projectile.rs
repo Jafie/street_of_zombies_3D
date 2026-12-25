@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use crate::combat::boomerang::spawn_boomerang;
 use crate::combat::explosion::{spawn_explosion, Blast};
 use crate::combat::weapon::Shot;
-use crate::combat::{Faction, Health, Hit, Weapon, WeaponStats};
+use crate::combat::{hurt, Faction, Health, Hit, Weapon, WeaponStats};
 use crate::game::{despawn_on_restart, is_outside_arena, GameSet};
 use crate::math::{facing_rotation, ground_to_world, world_to_ground};
 use crate::model::ModelAssets;
@@ -117,12 +117,12 @@ fn spawn_projectile(
             despawn_on_restart(),
         ))
         .with_children(|projectile| {
-            match faction {
-                _ if blast.is_some() => models.spawn_rocket(projectile),
-                Faction::Player => {
+            match (blast, faction) {
+                (Some(_), _) => models.spawn_rocket(projectile),
+                (None, Faction::Player) => {
                     projectile.spawn(models.player_projectile());
                 }
-                Faction::Ennemy => {
+                (None, Faction::Ennemy) => {
                     projectile.spawn(models.ennemy_projectile());
                 }
             };
@@ -182,8 +182,7 @@ pub(super) fn projectile_hit_system(
 
         let touched_target = targets.iter_mut().find(
             |(_, target_transform, target_hitbox, target_faction, health)| {
-                projectile_faction.is_hostile_to(**target_faction)
-                    && !health.is_dead()
+                projectile_faction.can_hurt(**target_faction, health)
                     && projectile_hitbox.collides_with(
                         projectile_position,
                         target_hitbox,
@@ -201,12 +200,13 @@ pub(super) fn projectile_hit_system(
                     projectile_position,
                 );
             } else {
-                health.take_damage(PROJECTILE_DAMAGE);
-                hits.write(Hit {
-                    target: target_entity,
-                    direction: movement.direction(),
-                    is_fatal: health.is_dead(),
-                });
+                hurt(
+                    target_entity,
+                    &mut health,
+                    PROJECTILE_DAMAGE,
+                    movement.direction(),
+                    &mut hits,
+                );
             }
             commands.entity(projectile_entity).despawn();
         }

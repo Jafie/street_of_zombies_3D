@@ -36,7 +36,7 @@ jobs:
     - name: Update Rust
       run: rustup update stable && rustup default stable && rustup component add rustfmt clippy
 
-    - uses: Swatinem/rust-cache@v2
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
     - name: Check the formatting
       run: cargo fmt --check
@@ -59,7 +59,7 @@ jobs:
     - name: Update Rust
       run: rustup update stable && rustup default stable
 
-    - uses: Swatinem/rust-cache@v2
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
     - name: Build
       run: cargo build --locked --profile ci
@@ -78,7 +78,7 @@ jobs:
     - name: Update Rust, with the target for web assembly
       run: rustup update stable && rustup default stable && rustup target add wasm32-unknown-unknown
 
-    - uses: Swatinem/rust-cache@v2
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
     - name: Build
       run: cargo build --locked --profile web --target wasm32-unknown-unknown
@@ -127,7 +127,7 @@ jobs:
         path: dist
 
     - name: Publish to the web branch
-      uses: peaceiris/actions-gh-pages@v4
+      uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
       with:
         github_token: ${{ secrets.GITHUB_TOKEN }}
         publish_branch: web

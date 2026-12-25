@@ -1,6 +1,7 @@
 //! Walking around without any goal: all that is left to do for the zombies once the game is over.
 
 use std::f32::consts::TAU;
+use std::ops::Range;
 
 use bevy::prelude::*;
 use rand::Rng;
@@ -16,8 +17,8 @@ const SPEED_FACTOR: f32 = 0.45;
 const TURN_SPEED: f32 = 2.2;
 const HURRIED_TURN_SPEED: f32 = 9.0;
 /// Shortest and longest time before it changes its mind
-const WALK_SECS: std::ops::Range<f32> = 1.5..5.0;
-const PAUSE_SECS: std::ops::Range<f32> = 0.6..2.0;
+const WALK_SECS: Range<f32> = 1.5..5.0;
+const PAUSE_SECS: Range<f32> = 0.6..2.0;
 /// How often it stands still for a while rather than leaving in another direction
 const PAUSE_CHANCE: f64 = 0.2;
 /// How long it goes on after it made way

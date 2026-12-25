@@ -44,8 +44,13 @@ pub enum Faction {
 
 impl Faction {
     /// True when an attack from this side can hurt an entity of the `target` side
-    pub fn is_hostile_to(self, target: Faction) -> bool {
+    fn is_hostile_to(self, target: Faction) -> bool {
         self != target
+    }
+
+    /// True when an attack from this side can hurt an entity of the `target` side, which is still alive
+    fn can_hurt(self, target: Faction, health: &Health) -> bool {
+        self.is_hostile_to(target) && !health.is_dead()
     }
 }
 
@@ -61,6 +66,26 @@ pub struct Hit {
     pub direction: Vec2,
     /// True when this hit killed the target
     pub is_fatal: bool,
+}
+
+/// Remove health points from a target, and tell everyone about it
+///
+/// # Arguments
+///
+/// * `direction` - Where the attack was heading, on the ground
+fn hurt(
+    target: Entity,
+    health: &mut Health,
+    damage: u32,
+    direction: Vec2,
+    hits: &mut MessageWriter<Hit>,
+) {
+    health.take_damage(damage);
+    hits.write(Hit {
+        target,
+        direction,
+        is_fatal: health.is_dead(),
+    });
 }
 
 /// Despawn every entity whose health reached zero

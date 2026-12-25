@@ -4,7 +4,7 @@ use std::f32::consts::TAU;
 
 use bevy::prelude::*;
 
-use crate::combat::{Faction, Health, Hit, WeaponStats, PROJECTILE_HEIGHT};
+use crate::combat::{hurt, Faction, Health, Hit, WeaponStats, PROJECTILE_HEIGHT};
 use crate::game::{despawn_on_restart, is_outside_arena, GameSet};
 use crate::math::{ground_to_world, world_to_ground};
 use crate::model::ModelAssets;
@@ -124,9 +124,7 @@ fn fly_boomerangs_system(
         let position = world_to_ground(transform.translation);
         let candidates = targets
             .iter()
-            .filter(|(_, _, target_faction, health)| {
-                faction.is_hostile_to(**target_faction) && !health.is_dead()
-            })
+            .filter(|(_, _, target_faction, health)| faction.can_hurt(**target_faction, health))
             .map(|(target, transform, _, _)| (target, world_to_ground(transform.translation)));
         let target = boomerang
             .next_target(position, candidates)
@@ -154,9 +152,7 @@ pub(super) fn boomerang_hit_system(
 
         let candidates = targets
             .iter()
-            .filter(|(_, _, _, target_faction, health)| {
-                faction.is_hostile_to(**target_faction) && !health.is_dead()
-            })
+            .filter(|(_, _, _, target_faction, health)| faction.can_hurt(**target_faction, health))
             .map(|(target, transform, ..)| (target, world_to_ground(transform.translation)));
         // It goes over anything else on its way, such as what it already hit
         let Some((target, target_position)) = boomerang.next_target(position, candidates) else {
@@ -167,12 +163,13 @@ pub(super) fn boomerang_hit_system(
         };
 
         if hitbox.collides_with(position, target_hitbox, target_position) {
-            health.take_damage(BOOMERANG_DAMAGE);
-            hits.write(Hit {
+            hurt(
                 target,
-                direction: boomerang.heading,
-                is_fatal: health.is_dead(),
-            });
+                &mut health,
+                BOOMERANG_DAMAGE,
+                boomerang.heading,
+                &mut hits,
+            );
             boomerang.already_hit.push(target);
             boomerang.hits_left -= 1;
             if boomerang.hits_left == 0 {
