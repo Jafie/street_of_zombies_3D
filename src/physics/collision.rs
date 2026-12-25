@@ -3,7 +3,7 @@
 //! Everything fights at the same height, so the footprints are enough: heights are not compared.
 
 use bevy::prelude::*;
-use bevy::shape::{Aabb2d, IntersectsVolume};
+use bevy::shape::{Aabb2d, BoundingCircle, IntersectsVolume};
 
 /// The footprint, centered on the entity position, in which the entity can be touched.
 /// Holds the full width (x) and depth (y).
@@ -15,6 +15,12 @@ impl Hitbox {
     pub fn collides_with(&self, position: Vec2, other: &Hitbox, other_position: Vec2) -> bool {
         self.bounds_at(position)
             .intersects(&other.bounds_at(other_position))
+    }
+
+    /// True when this hitbox, at `position`, overlaps a circle
+    pub fn touches_circle(&self, position: Vec2, center: Vec2, radius: f32) -> bool {
+        self.bounds_at(position)
+            .intersects(&BoundingCircle::new(center, radius))
     }
 
     fn bounds_at(&self, position: Vec2) -> Aabb2d {
@@ -47,6 +53,15 @@ mod tests {
     #[test]
     fn projectile_just_inside_hitbox_collides() {
         assert!(ENNEMY_HITBOX.collides_with(Vec2::ZERO, &PROJECTILE_HITBOX, Vec2::new(20., 0.)));
+    }
+
+    #[test]
+    fn circle_touches_hitbox_from_its_edge() {
+        // Ennemy is 40 wide: its side is at 20 from its center
+        let circle_center = Vec2::new(50., 0.);
+
+        assert!(ENNEMY_HITBOX.touches_circle(Vec2::ZERO, circle_center, 31.));
+        assert!(!ENNEMY_HITBOX.touches_circle(Vec2::ZERO, circle_center, 29.));
     }
 
     #[test]

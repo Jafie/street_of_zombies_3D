@@ -1,15 +1,16 @@
-//! Bonuses: drops appear on the map, and picking one up gives a timed bonus.
+//! Bonuses: drops appear on the map, and picking one up gives a bonus, which
+//! lasts for some time or some shots.
 //!
-//! To add a bonus, add a `BonusKind` variant and its match arms in `kind.rs`, then choose where
-//! `spawn_bonus_drops_system` spawns it. A bonus that is not a weapon also needs its effect
-//! applied and reverted in `BonusSlot`.
+//! To add a bonus, add a `BonusKind` variant in `kind.rs`, with its match arms and its place in
+//! `BonusKind::ALL`, and its model in `spawn_bonus_drop`. A bonus that is not a weapon
+//! also needs its effect applied and reverted in `BonusSlot`.
 
 mod drop;
 mod kind;
 mod slot;
 
 pub use kind::BonusKind;
-pub use slot::BonusSlot;
+pub use slot::{BonusRemaining, BonusSlot, BonusStatus};
 
 use bevy::prelude::*;
 

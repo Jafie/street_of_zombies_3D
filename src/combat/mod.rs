@@ -1,5 +1,6 @@
-//! Hurting and killing: health, sides, weapons and the projectiles they fire.
+//! Hurting and killing: health, sides, weapons, the projectiles they fire and their explosions.
 
+mod explosion;
 mod health;
 mod hit_flash;
 mod projectile;
@@ -16,7 +17,7 @@ use crate::game::GameSet;
 
 pub fn plugin(app: &mut App) {
     app.add_message::<Hit>()
-        .add_plugins((projectile::plugin, hit_flash::plugin))
+        .add_plugins((projectile::plugin, explosion::plugin, hit_flash::plugin))
         .add_systems(Update, despawn_dead_system.in_set(GameSet::Cleanup));
 }
 
@@ -38,7 +39,7 @@ impl Faction {
 #[derive(Message, Debug, Clone, Copy)]
 pub struct Hit {
     pub target: Entity,
-    /// Where the attack was heading, on the ground
+    /// Where the attack was heading, on the ground. Not always of length 1.
     pub direction: Vec2,
     /// True when this hit killed the target
     pub is_fatal: bool,

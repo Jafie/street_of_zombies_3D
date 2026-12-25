@@ -2,6 +2,8 @@
 
 use bevy::prelude::*;
 
+use crate::combat::explosion::Blast;
+
 /// What a weapon fires and how often. The constants are the weapons of the game.
 ///
 /// To add a weapon, add a constant here and give it to an entity with `Weapon::new`.
@@ -11,10 +13,14 @@ pub struct WeaponStats {
     pub projectile_speed: f32,
     /// Minimum time between two shots, in seconds
     pub fire_rate: f32,
-    /// Shots available after a reload
+    /// Shots available when loaded
     pub max_amo: u32,
+    /// False when the weapon is useless once its shots are fired
+    pub is_reloadable: bool,
     /// Distance travelled by a projectile before it disappears
     pub range: f32,
+    /// The explosion set off by a projectile that hits. `None` for a simple bullet.
+    pub blast: Option<Blast>,
 }
 
 impl WeaponStats {
@@ -23,7 +29,9 @@ impl WeaponStats {
         projectile_speed: 700.0,
         fire_rate: 0.18,
         max_amo: 800,
+        is_reloadable: true,
         range: 700.0,
+        blast: None,
     };
 
     /// Rapid fire, given by the machine gun bonus
@@ -31,7 +39,22 @@ impl WeaponStats {
         projectile_speed: 1200.0,
         fire_rate: 0.06,
         max_amo: 800,
+        is_reloadable: true,
         range: 700.0,
+        blast: None,
+    };
+
+    /// A few rockets that explode on a hit, given by the bazooka bonus
+    pub const BAZOOKA: Self = WeaponStats {
+        projectile_speed: 600.0,
+        fire_rate: 0.6,
+        max_amo: 3,
+        is_reloadable: false,
+        range: 700.0,
+        blast: Some(Blast {
+            radius: 130.0,
+            damage: 5,
+        }),
     };
 
     /// Slow projectiles and a few shots per reload. Held by the ennemies.
@@ -39,7 +62,9 @@ impl WeaponStats {
         projectile_speed: 300.0,
         fire_rate: 0.5,
         max_amo: 3,
+        is_reloadable: true,
         range: 500.0,
+        blast: None,
     };
 }
 
@@ -64,24 +89,43 @@ impl Weapon {
 
     /// A new weapon, reloaded and ready to fire
     pub fn loaded(stats: WeaponStats) -> Self {
-        let mut weapon = Weapon::new(stats);
-        weapon.reload();
-        weapon
+        Weapon {
+            amo: stats.max_amo,
+            ..Weapon::new(stats)
+        }
     }
 
     pub fn stats(&self) -> WeaponStats {
         self.stats
     }
 
-    /// Refill the weapon
+    /// Shots left
+    pub fn amo(&self) -> u32 {
+        self.amo
+    }
+
+    /// Refill the weapon, if it can be
     pub fn reload(&mut self) {
-        self.amo = self.stats.max_amo;
+        if self.stats.is_reloadable {
+            self.amo = self.stats.max_amo;
+        }
+    }
+
+    /// Release the trigger for a frame lasting `delta_secs`: the weapon reloads. One that cannot be
+    /// reloaded gets ready for its next shot instead.
+    pub fn release_trigger(&mut self, delta_secs: f32) {
+        if self.stats.is_reloadable {
+            self.reload();
+        } else {
+            self.cooldown -= delta_secs;
+        }
     }
 
     /// Pull the trigger for a frame lasting `delta_secs`. True when a shot is fired: the
     /// weapon has amo left and its fire rate allows a new shot. Firing consumes one amo.
     ///
-    /// The fire rate cooldown only runs down while the trigger is pulled with amo left.
+    /// The fire rate cooldown only runs down while the trigger is pulled with amo left, except for
+    /// the weapons that cannot be reloaded: see `release_trigger`.
     pub fn try_fire(&mut self, delta_secs: f32) -> bool {
         if self.amo == 0 || !self.is_ready_to_fire(delta_secs) {
             return false;
@@ -148,6 +192,38 @@ mod tests {
         }
 
         assert!(!weapon.try_fire(1.0));
+    }
+
+    #[test]
+    fn bazooka_fires_three_rockets_and_cannot_be_reloaded_test() {
+        let mut weapon = Weapon::loaded(WeaponStats::BAZOOKA);
+
+        for _ in 0..3 {
+            assert!(weapon.try_fire(1.0));
+            weapon.reload();
+        }
+
+        assert_eq!(weapon.amo(), 0);
+        assert!(!weapon.try_fire(1.0));
+    }
+
+    #[test]
+    fn bazooka_is_ready_again_after_waiting_with_the_trigger_released_test() {
+        let mut weapon = Weapon::loaded(WeaponStats::BAZOOKA);
+        assert!(weapon.try_fire(0.01));
+
+        weapon.release_trigger(0.3);
+        assert!(!weapon.try_fire(0.01));
+        weapon.release_trigger(0.3);
+        assert!(weapon.try_fire(0.01));
+    }
+
+    #[test]
+    fn releasing_the_trigger_reloads_the_pistol_test() {
+        let mut weapon = Weapon::new(WeaponStats::PISTOL);
+        weapon.release_trigger(0.01);
+
+        assert_eq!(weapon, Weapon::loaded(WeaponStats::PISTOL));
     }
 
     #[test]

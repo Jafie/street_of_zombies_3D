@@ -5,8 +5,8 @@ use bevy::ecs::hierarchy::ChildSpawnerCommands;
 use bevy::prelude::*;
 
 use super::{format_score, text_font, ACCENT_COLOR, SCORE_COLOR};
-use crate::bonus::BonusSlot;
-use crate::combat::Health;
+use crate::bonus::{BonusRemaining, BonusSlot, BonusStatus};
+use crate::combat::{Health, Weapon};
 use crate::game::{GameAssets, GameSet};
 use crate::player::Player;
 use crate::progression::{Difficulty, Score};
@@ -277,7 +277,7 @@ fn scoreboard_text(
 fn update_scoreboard_system(
     score: Res<Score>,
     difficulty: Res<Difficulty>,
-    player: Query<(&Health, &BonusSlot), With<Player>>,
+    player: Query<(&Health, &BonusSlot, &Weapon), With<Player>>,
     // The player is despawned when it dies: remember how many hearts to show empty
     mut max_health: Local<u32>,
     mut texts: Query<(&ScoreboardText, &mut Text, &mut TextColor)>,
@@ -285,9 +285,9 @@ fn update_scoreboard_system(
     mut bonus_badge: Single<&mut Visibility, With<BonusBadge>>,
 ) {
     let (health, bonus_status) = match player.single() {
-        Ok((health, bonus_slot)) => {
+        Ok((health, bonus_slot, weapon)) => {
             *max_health = health.max();
-            (health.current(), bonus_slot.status())
+            (health.current(), bonus_slot.status(weapon))
         }
         Err(_) => (0, None),
     };
@@ -345,7 +345,7 @@ impl ScoreboardView {
         max_health: u32,
         difficulty: &Difficulty,
         score: u32,
-        bonus_status: Option<(&str, u32)>,
+        bonus_status: Option<BonusStatus>,
     ) -> Self {
         let (full_hearts, empty_hearts) = hearts(health, max_health);
         let percent_until_next_level = difficulty.percent_until_next_level();
@@ -400,16 +400,21 @@ fn difficulty_percent_text(percent_until_next_level: Option<u32>) -> String {
     )
 }
 
-/// # Arguments
-///
-/// * `bonus_status` - The name of the active bonus and its remaining seconds
-fn bonus_text((bonus_name, remaining_seconds): (&str, u32)) -> String {
-    format!("{}  {}s", bonus_name, remaining_seconds)
+fn bonus_text(status: BonusStatus) -> String {
+    match status.remaining {
+        BonusRemaining::Seconds(seconds) => format!("{}  {}s", status.name, seconds),
+        BonusRemaining::Shots(shots) => format!("{}  x{}", status.name, shots),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const MACHINE_GUN_STATUS: BonusStatus = BonusStatus {
+        name: "MACHINE GUN",
+        remaining: BonusRemaining::Seconds(7),
+    };
 
     #[test]
     fn hearts_at_full_health_test() {
@@ -449,7 +454,14 @@ mod tests {
 
     #[test]
     fn bonus_text_test() {
-        assert_eq!(bonus_text(("MACHINE GUN", 7)), "MACHINE GUN  7s");
+        assert_eq!(bonus_text(MACHINE_GUN_STATUS), "MACHINE GUN  7s");
+        assert_eq!(
+            bonus_text(BonusStatus {
+                name: "BAZOOKA",
+                remaining: BonusRemaining::Shots(3),
+            }),
+            "BAZOOKA  x3"
+        );
     }
 
     #[test]
@@ -469,7 +481,7 @@ mod tests {
 
     #[test]
     fn scoreboard_view_with_active_bonus_test() {
-        let view = ScoreboardView::new(2, 5, &Difficulty::default(), 0, Some(("MACHINE GUN", 7)));
+        let view = ScoreboardView::new(2, 5, &Difficulty::default(), 0, Some(MACHINE_GUN_STATUS));
 
         assert_eq!(view.text(ScoreboardText::FullHearts), "♥♥");
         assert_eq!(view.text(ScoreboardText::EmptyHearts), "♡♡♡");

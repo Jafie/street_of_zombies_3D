@@ -1,7 +1,8 @@
-//! Projectiles: launching them, their range, and the damage they deal on contact.
+//! Projectiles: launching them, their range, and the damage or the explosion they cause on contact.
 
 use bevy::prelude::*;
 
+use crate::combat::explosion::{spawn_explosion, Blast};
 use crate::combat::{Faction, Health, Hit, Weapon, WeaponStats};
 use crate::game::{despawn_on_restart, is_outside_arena, GameSet};
 use crate::math::{facing_rotation, ground_to_world, world_to_ground};
@@ -11,7 +12,7 @@ use crate::physics::{Hitbox, Movement};
 const PROJECTILE_HITBOX: Hitbox = Hitbox(Vec2::new(10., 10.));
 /// Height of the guns of the characters. Projectiles fly flat, so it is only visual.
 const PROJECTILE_HEIGHT: f32 = 45.0;
-/// Health points removed by a projectile
+/// Health points removed by a projectile that does not explode
 const PROJECTILE_DAMAGE: u32 = 1;
 
 pub fn plugin(app: &mut App) {
@@ -29,11 +30,17 @@ pub fn plugin(app: &mut App) {
 pub struct Projectile {
     origin: Vec2,
     range: f32,
+    /// The explosion it sets off when it hits, if any
+    blast: Option<Blast>,
 }
 
 impl Projectile {
-    pub fn new(origin: Vec2, range: f32) -> Self {
-        Projectile { origin, range }
+    pub fn new(origin: Vec2, range: f32, blast: Option<Blast>) -> Self {
+        Projectile {
+            origin,
+            range,
+            blast,
+        }
     }
 
     /// True when the projectile went past its range, or is about to leave the play area
@@ -78,7 +85,7 @@ fn spawn_projectile(
             Transform::from_translation(ground_to_world(position, PROJECTILE_HEIGHT))
                 .with_rotation(facing_rotation(direction)),
             Visibility::default(),
-            Projectile::new(position, stats.range),
+            Projectile::new(position, stats.range, stats.blast),
             Movement::new(stats.projectile_speed, direction),
             PROJECTILE_HITBOX,
             faction,
@@ -86,8 +93,13 @@ fn spawn_projectile(
         ))
         .with_children(|projectile| {
             match faction {
-                Faction::Player => projectile.spawn(models.player_projectile()),
-                Faction::Ennemy => projectile.spawn(models.ennemy_projectile()),
+                _ if stats.blast.is_some() => models.spawn_rocket(projectile),
+                Faction::Player => {
+                    projectile.spawn(models.player_projectile());
+                }
+                Faction::Ennemy => {
+                    projectile.spawn(models.ennemy_projectile());
+                }
             };
         });
 }
@@ -104,16 +116,24 @@ fn despawn_spent_projectiles_system(
     }
 }
 
-/// Each projectile touching a living target of the other side damages it and disappears.
-/// A projectile hits a single target.
-fn projectile_hit_system(
+/// Each projectile touching a living target of the other side disappears. It either damages this
+/// single target, or sets off an explosion, which does all the damage.
+pub(super) fn projectile_hit_system(
     mut commands: Commands,
-    projectiles: Query<(Entity, &Transform, &Movement, &Hitbox, &Faction), With<Projectile>>,
+    projectiles: Query<(
+        Entity,
+        &Projectile,
+        &Transform,
+        &Movement,
+        &Hitbox,
+        &Faction,
+    )>,
     mut targets: Query<(Entity, &Transform, &Hitbox, &Faction, &mut Health)>,
     mut hits: MessageWriter<Hit>,
 ) {
     for (
         projectile_entity,
+        projectile,
         projectile_transform,
         movement,
         projectile_hitbox,
@@ -135,12 +155,21 @@ fn projectile_hit_system(
         );
 
         if let Some((target_entity, _, _, _, mut health)) = touched_target {
-            health.take_damage(PROJECTILE_DAMAGE);
-            hits.write(Hit {
-                target: target_entity,
-                direction: movement.direction(),
-                is_fatal: health.is_dead(),
-            });
+            if let Some(blast) = projectile.blast {
+                spawn_explosion(
+                    &mut commands,
+                    blast,
+                    *projectile_faction,
+                    projectile_position,
+                );
+            } else {
+                health.take_damage(PROJECTILE_DAMAGE);
+                hits.write(Hit {
+                    target: target_entity,
+                    direction: movement.direction(),
+                    is_fatal: health.is_dead(),
+                });
+            }
             commands.entity(projectile_entity).despawn();
         }
     }
@@ -154,21 +183,21 @@ mod tests {
 
     #[test]
     fn projectile_out_of_range() {
-        let projectile = Projectile::new(Vec2::new(-400., 0.), 500.);
+        let projectile = Projectile::new(Vec2::new(-400., 0.), 500., None);
 
         assert!(projectile.is_spent(Vec2::new(200., 0.), Vec2::X));
     }
 
     #[test]
     fn projectile_still_in_range() {
-        let projectile = Projectile::new(Vec2::new(15., 20.), 500.);
+        let projectile = Projectile::new(Vec2::new(15., 20.), 500., None);
 
         assert!(!projectile.is_spent(Vec2::new(50., 20.), Vec2::X));
     }
 
     #[test]
     fn projectile_leaving_arena_is_spent() {
-        let projectile = Projectile::new(Vec2::ZERO, 5000.);
+        let projectile = Projectile::new(Vec2::ZERO, 5000., None);
         let arena_edge = crate::game::clamp_to_arena(Vec2::new(5000., 0.));
 
         assert!(projectile.is_spent(arena_edge, Vec2::X));
@@ -192,7 +221,7 @@ mod tests {
             Transform::default(),
             PROJECTILE_HITBOX,
             Faction::Player,
-            Projectile::new(Vec2::ZERO, 500.),
+            Projectile::new(Vec2::ZERO, 500., None),
             Movement::new(1000., Vec2::X),
         ));
         world.run_system_once(projectile_hit_system).unwrap();

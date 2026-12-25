@@ -29,7 +29,7 @@ pub(super) fn plugin(app: &mut App) {
     );
 }
 
-/// Fire while space is held, reload while it is released.
+/// Fire while space is held, reload while it is released (except the bazooka, which cannot be).
 ///
 /// Weapons start empty, so reloading on release is what makes the first shot possible.
 fn fire_input_system(
@@ -54,7 +54,7 @@ fn fire_input_system(
             movement.direction(),
         );
     } else {
-        weapon.reload();
+        weapon.release_trigger(time.delta_secs());
     }
 }
 

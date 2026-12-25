@@ -117,7 +117,7 @@ pub(super) fn spawn_bonus_drops_system(
             &mut commands,
             &models,
             &mut materials,
-            BonusKind::MachineGun,
+            BonusKind::random(&mut rng),
             random_position_in_arena(),
         );
     }
@@ -158,6 +158,7 @@ fn spawn_bonus_drop(
             ))
             .with_children(|model| match kind {
                 BonusKind::MachineGun => models.spawn_machine_gun(model, &material),
+                BonusKind::Bazooka => models.spawn_bazooka(model, &material),
             });
             // The spot to step on
             drop.spawn((
@@ -276,12 +277,18 @@ mod tests {
         (world, drop, receiver)
     }
 
+    fn has_bonus(world: &World, receiver: Entity) -> bool {
+        let weapon = world.get::<Weapon>(receiver).unwrap();
+        let bonus_slot = world.get::<BonusSlot>(receiver).unwrap();
+        bonus_slot.status(weapon).is_some()
+    }
+
     #[test]
     fn touched_drop_is_picked_up() {
         let (world, drop, receiver) = world_with_drop(Vec2::new(20.0, 0.0));
 
         assert!(world.get_entity(drop).is_err());
-        assert!(world.get::<BonusSlot>(receiver).unwrap().status().is_some());
+        assert!(has_bonus(&world, receiver));
         assert_eq!(
             world.get::<Weapon>(receiver).unwrap().stats(),
             WeaponStats::MACHINE_GUN
@@ -293,6 +300,6 @@ mod tests {
         let (world, drop, receiver) = world_with_drop(Vec2::new(200.0, 0.0));
 
         assert!(world.get_entity(drop).is_ok());
-        assert!(world.get::<BonusSlot>(receiver).unwrap().status().is_none());
+        assert!(!has_bonus(&world, receiver));
     }
 }

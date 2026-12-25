@@ -22,7 +22,13 @@ engine.
 | Drag the bar in the bottom right corner | Volume |
 
 Zombies climb out of the ground and shoot. The difficulty rises every 30 seconds, and the music with
-it. Step on the golden gun to get a machine gun for 10 seconds.
+it.
+
+Step on the weapons floating over the ground to pick them up. A new one replaces the one you have.
+
+- The golden **machine gun** lasts 10 seconds.
+- The blue **bazooka** has 3 rockets, and cannot be reloaded. A rocket that hits a zombie explodes, and
+  hurts all the zombies around, but not you.
 
 ## Build
 
@@ -80,7 +86,7 @@ The code keeps the organization of the 2D game: one Bevy plugin per feature, sys
 | --- | --- |
 | `src/game` | Game state, order of the systems, arena, files to load |
 | `src/player`, `src/ennemy` | The characters and what drives them |
-| `src/combat`, `src/bonus`, `src/progression` | Weapons and health, machine gun bonus, score and difficulty |
+| `src/combat`, `src/bonus`, `src/progression` | Weapons, explosions and health, weapon bonuses, score and difficulty |
 | `src/physics`, `src/math.rs` | Movement, hitboxes, ground / world conversions |
 | `src/model`, `src/animation.rs`, `src/scenery`, `src/camera.rs` | Everything 3D |
 | `src/hud`, `src/soundtrack`, `src/voices.rs`, `src/volume.rs` | Text over the game, layered music, cries of the characters, volume |

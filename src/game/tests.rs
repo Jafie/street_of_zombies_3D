@@ -9,7 +9,8 @@ use bevy::state::app::StatesPlugin;
 use bevy::time::TimeUpdateStrategy;
 
 use super::{gameplay_plugin, GameAssets, GameState};
-use crate::combat::{Faction, Health, Hit};
+use crate::bonus::{BonusKind, BonusSlot};
+use crate::combat::{Faction, Health, Hit, Weapon, WeaponStats};
 use crate::ennemy::{spawn_ennemy, Ennemy};
 use crate::hud;
 use crate::math::{ground_to_world, world_to_ground};
@@ -86,6 +87,29 @@ fn player(app: &mut App) -> Entity {
 
 fn position_of(app: &App, entity: Entity) -> Vec2 {
     world_to_ground(app.world().get::<Transform>(entity).unwrap().translation)
+}
+
+/// Give a bonus to the player, as if they had stepped on its drop
+fn give_bonus(app: &mut App, kind: BonusKind) {
+    let world = app.world_mut();
+    let (mut bonus_slot, mut weapon) = world
+        .query_filtered::<(&mut BonusSlot, &mut Weapon), With<Player>>()
+        .single_mut(world)
+        .unwrap();
+    bonus_slot.apply(kind, &mut weapon);
+}
+
+/// Spawn a target that stands still, as tough as a zombie
+fn spawn_target(app: &mut App, position: Vec2) -> Entity {
+    app.world_mut()
+        .spawn((
+            Transform::from_translation(ground_to_world(position, 0.)),
+            Hitbox(Vec2::new(40., 50.)),
+            Health::new(3),
+            Faction::Ennemy,
+            PointValue::new(50),
+        ))
+        .id()
 }
 
 /// Spawn a zombie and kill it at once, with a hit going right
@@ -203,16 +227,7 @@ fn shooting_kills_and_scores() {
     let player = player(&mut app);
     // The player starts facing away from the camera: right in the line of fire
     let position = position_of(&app, player) + Vec2::new(0., 120.);
-    let target = app
-        .world_mut()
-        .spawn((
-            Transform::from_translation(ground_to_world(position, 0.)),
-            Hitbox(Vec2::new(40., 50.)),
-            Health::new(3),
-            Faction::Ennemy,
-            PointValue::new(50),
-        ))
-        .id();
+    let target = spawn_target(&mut app, position);
 
     hold(&mut app, KeyCode::Space);
     run(&mut app, 2 * FRAMES_PER_SECOND);
@@ -220,6 +235,53 @@ fn shooting_kills_and_scores() {
     assert!(app.world().get_entity(target).is_err());
     // 3 hits and a kill. A zombie appearing in the line of fire may add some.
     assert!(app.world().resource::<Score>().value() >= 3 * 50 + 4 * 50);
+}
+
+#[test]
+fn one_rocket_kills_a_group_and_spares_the_player() {
+    let mut app = started_game();
+    let player = player(&mut app);
+    // The first one is in the line of fire, close enough for the explosion to reach the player
+    let center = position_of(&app, player) + Vec2::new(0., 90.);
+    let group = [
+        Vec2::ZERO,
+        Vec2::new(-90., 20.),
+        Vec2::new(90., 20.),
+        Vec2::new(0., 90.),
+    ]
+    .map(|offset| spawn_target(&mut app, center + offset));
+    let distant = spawn_target(&mut app, center + Vec2::new(300., 0.));
+    give_bonus(&mut app, BonusKind::Bazooka);
+
+    tap(&mut app, KeyCode::Space);
+    run(&mut app, FRAMES_PER_SECOND);
+
+    for target in group {
+        assert!(app.world().get_entity(target).is_err());
+    }
+    assert_eq!(app.world().get::<Health>(distant), Some(&Health::new(3)));
+    assert_eq!(app.world().get::<Health>(player), Some(&Health::new(5)));
+    assert!(is_shown(&mut app, "BAZOOKA  x2"));
+}
+
+#[test]
+fn bazooka_is_given_back_after_three_rockets() {
+    let mut app = started_game();
+    let player = player(&mut app);
+    give_bonus(&mut app, BonusKind::Bazooka);
+
+    // Space is released between the shots, which reloads the other weapons
+    for shots_left in [2, 1] {
+        tap(&mut app, KeyCode::Space);
+        run(&mut app, FRAMES_PER_SECOND);
+        assert!(is_shown(&mut app, &format!("BAZOOKA  x{shots_left}")));
+    }
+    tap(&mut app, KeyCode::Space);
+
+    let weapon = app.world().get::<Weapon>(player).unwrap();
+    assert_eq!(weapon.stats(), WeaponStats::PISTOL);
+    let bonus_slot = app.world().get::<BonusSlot>(player).unwrap();
+    assert_eq!(bonus_slot.status(weapon), None);
 }
 
 #[test]

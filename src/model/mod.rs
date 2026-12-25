@@ -32,6 +32,8 @@ pub struct ModelAssets {
     pub white_flash: Handle<StandardMaterial>,
     player_projectile: Handle<StandardMaterial>,
     ennemy_projectile: Handle<StandardMaterial>,
+    rocket: Handle<StandardMaterial>,
+    warhead: Handle<StandardMaterial>,
 }
 
 impl FromWorld for ModelAssets {
@@ -51,6 +53,8 @@ impl FromWorld for ModelAssets {
             white_flash: materials.add(glowing(LinearRgba::rgb(3.0, 3.0, 3.0))),
             player_projectile: materials.add(glowing(LinearRgba::rgb(9.0, 7.5, 4.0))),
             ennemy_projectile: materials.add(glowing(LinearRgba::rgb(12.0, 0.6, 0.3))),
+            rocket: materials.add(matte(Color::srgb(0.75, 0.77, 0.80))),
+            warhead: materials.add(matte(Color::srgb(0.85, 0.10, 0.08))),
         }
     }
 }
