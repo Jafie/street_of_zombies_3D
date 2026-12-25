@@ -13,7 +13,7 @@ use crate::bonus::BonusSlot;
 use crate::combat::{Aim, ContactProtection, Faction, Health, HitFlash, Weapon, WeaponStats};
 use crate::game::{despawn_on_restart, GameSet, GameState};
 use crate::math::{facing_rotation, ground_to_world};
-use crate::model::{CharacterModel, ModelAssets};
+use crate::model::{CharacterModel, ModelAssets, PlayerLook};
 use crate::physics::{Body, Hitbox, Movement};
 
 const PLAYER_START_POSITION: Vec2 = Vec2::new(0.0, -215.0);
@@ -27,7 +27,11 @@ const PLAYER_HIT_FLASH: HitFlash = HitFlash::WHITE;
 
 pub fn plugin(app: &mut App) {
     app.add_plugins((input::plugin, transformation::plugin))
-        .add_systems(OnEnter(GameState::Playing), spawn_player_system)
+        .insert_resource(PlayerLook::random(&mut rand::thread_rng()))
+        .add_systems(
+            OnEnter(GameState::Playing),
+            (spawn_player_system, change_look_system),
+        )
         .add_systems(
             Update,
             game_over_on_death_system
@@ -61,6 +65,17 @@ fn spawn_player_system(mut commands: Commands, models: Res<ModelAssets>) {
             despawn_on_restart(),
         ))
         .with_children(|player| models.spawn_character(player, CharacterModel::Player));
+}
+
+/// Other hair and another shirt for each game. This also removes the colors of the zombie they became
+/// in the last one.
+fn change_look_system(
+    models: Res<ModelAssets>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut look: ResMut<PlayerLook>,
+) {
+    *look = look.another(&mut rand::thread_rng());
+    models.paint_player(&mut materials, *look, 0., 0.);
 }
 
 /// End the game when the player dies, and turn them into a zombie. Before `Cleanup`, which despawns

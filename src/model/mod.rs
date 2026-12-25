@@ -5,7 +5,7 @@ mod character;
 mod item;
 
 pub use character::{
-    player_arm_rest, zombie_arm_rest, CharacterModel, PlayerPart, PLAYER_GUN_POSITION,
+    player_arm_rest, zombie_arm_rest, CharacterModel, PlayerLook, PlayerPart, PLAYER_GUN_POSITION,
     PLAYER_SHIN_LENGTH, PLAYER_THIGH_LENGTH,
 };
 

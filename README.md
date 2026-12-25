@@ -6,6 +6,7 @@
 The 3D version of [Street of Zombies](https://github.com/Jafie/street_of_zombies), a Gun-And-Run
 game written in [Rust](https://www.rust-lang.org/) with the [Bevy](https://bevyengine.org/) 0.20
 engine.
+The migration from 2D to 3D was done with the assistance of Claude Code.
 
 ![Screenshot](docs/screenshot.png)
 
@@ -22,6 +23,9 @@ engine.
 | R | Restart after game over |
 | M, or click on the icon | Sound on / off |
 | Drag the bar in the bottom right corner | Volume |
+
+Your hair (blonde, brown, black or red) and your shirt (black, white, green, red or yellow) change at
+random from one game to the next.
 
 You are in the middle of a city at night, and the view follows you. A park with a playground is at the
 bottom left, a house in ruins at the top left, a construction site at the top right and a café at the
@@ -129,8 +133,7 @@ The code keeps the organization of the 2D game: one Bevy plugin per feature, sys
 
 ## Credits
 
-The code is under the [MIT license](LICENSE). The fonts have their own licenses, see
-[Credits.txt](Credits.txt).
+The code, the music, the sounds and the 3D models are under the [MIT license](LICENSE). The fonts have their own licenses, see [Credits.txt](Credits.txt).
 
 The web version is published with the licenses of the libraries it contains, listed by
 `tools/third_party_licenses.py`. Do the same if you distribute the desktop version.

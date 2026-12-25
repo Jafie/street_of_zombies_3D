@@ -12,7 +12,7 @@ use crate::combat::{Aim, ContactProtection, Faction, Health, Weapon};
 use crate::game::{despawn_on_restart, GameSet, GameState};
 use crate::math::world_to_ground;
 use crate::model::{
-    player_arm_rest, zombie_arm_rest, ModelAssets, PlayerPart, PLAYER_GUN_POSITION,
+    player_arm_rest, zombie_arm_rest, ModelAssets, PlayerLook, PlayerPart, PLAYER_GUN_POSITION,
     PLAYER_SHIN_LENGTH, PLAYER_THIGH_LENGTH,
 };
 use crate::physics::{Hitbox, Movement};
@@ -78,21 +78,20 @@ const GUN_THROW: Vec3 = Vec3::new(27., 0., -6.);
 const GUN_LYING_HEIGHT: f32 = 1.8;
 
 pub(super) fn plugin(app: &mut App) {
-    app.add_systems(OnEnter(GameState::Playing), heal_player_colors_system)
-        .add_systems(
-            Update,
+    app.add_systems(
+        Update,
+        (
             (
-                (
-                    advance_transformation_system,
-                    pose_player_system,
-                    finish_transformation_system,
-                )
-                    .chain(),
-                drop_gun_system,
+                advance_transformation_system,
+                pose_player_system,
+                finish_transformation_system,
             )
-                .in_set(GameSet::Behavior)
-                .run_if(in_state(GameState::GameOver)),
-        );
+                .chain(),
+            drop_gun_system,
+        )
+            .in_set(GameSet::Behavior)
+            .run_if(in_state(GameState::GameOver)),
+    );
 }
 
 /// What makes the player alive for the rules of the game. Without them, nobody can hurt them, they
@@ -235,6 +234,7 @@ fn advance_transformation_system(time: Res<Time>, mut transformation: Single<&mu
 fn pose_player_system(
     models: Res<ModelAssets>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    look: Res<PlayerLook>,
     transformation: Single<&Transformation>,
     mut parts: Query<(
         &PlayerPart,
@@ -244,7 +244,12 @@ fn pose_player_system(
     )>,
 ) {
     let now = transformation.into_inner();
-    models.paint_player(&mut materials, now.value(INFECTION), now.value(EYE_GLOW));
+    models.paint_player(
+        &mut materials,
+        *look,
+        now.value(INFECTION),
+        now.value(EYE_GLOW),
+    );
 
     let jerk = now.jerk();
     let legs = Legs::new(now.value(KNEELING));
@@ -349,14 +354,6 @@ fn drop_gun_system(time: Res<Time>, mut guns: Query<(&mut DroppedGun, &mut Trans
             *transform = gun.transform();
         }
     }
-}
-
-/// The colors of the player are those of the zombie they became in the last game
-fn heal_player_colors_system(
-    models: Res<ModelAssets>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) {
-    models.paint_player(&mut materials, 0., 0.);
 }
 
 #[cfg(test)]

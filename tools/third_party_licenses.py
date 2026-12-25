@@ -17,8 +17,17 @@ NOTICE_PREFIXES = ("license", "licence", "copying", "copyright", "notice", "unli
 HEADER = """Third-party licenses of Street of Zombies 3D
 
 The game itself is under the license of the LICENSE file. It is built with the Rust standard library
-(MIT OR Apache-2.0, https://github.com/rust-lang/rust) and the libraries below. Bevy also embeds a
-part of the font Fira Mono, under the same license as assets/fonts/FiraSans-LICENSE.txt.
+(MIT OR Apache-2.0, https://github.com/rust-lang/rust) and the libraries below.
+
+Bevy also embeds the work of other authors:
+- A part of the font Fira Mono: Copyright (c) The Mozilla Foundation and Telefonica S.A., under the
+  same license as assets/fonts/FiraSans-LICENSE.txt
+- The color table Tony McMapface: Copyright (c) 2023 Tomasz Stachowiak, MIT OR Apache-2.0,
+  https://github.com/h3r2tic/tony-mc-mapface
+- The color tables AgX and Filmic, after the work of Troy Sobotka: https://github.com/sobotka/AgX,
+  https://github.com/MrLixm/AgXc
+- The anti-aliasing SMAA: Copyright (C) 2013 Jorge Jimenez, Jose I. Echevarria, Belen Masia, Fernando
+  Navarro and Diego Gutierrez, MIT, https://github.com/iryoku/smaa
 
 A few libraries come without the text of their license: it is the standard one, also used by others.
 """

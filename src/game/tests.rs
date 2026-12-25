@@ -15,7 +15,7 @@ use crate::combat::{Aim, Boomerang, Faction, Health, Hit, Projectile, Weapon, We
 use crate::ennemy::{spawn_ennemy, Ennemy, EnnemyKind};
 use crate::hud;
 use crate::math::{ground_to_world, world_to_ground};
-use crate::model::ModelAssets;
+use crate::model::{ModelAssets, PlayerLook};
 use crate::physics::{Body, Hitbox, Movement, Obstacles};
 use crate::player::{Player, Transformation, FIRE_BUTTON};
 use crate::progression::{PointValue, Score};
@@ -202,6 +202,19 @@ fn colors_of(app: &mut App, entity: Entity) -> Vec<Color> {
         .into_iter()
         .map(|part| materials.get(part).unwrap().base_color)
         .collect()
+}
+
+/// The look of the player in this game, after checking that they wear it
+fn look_of_the_player(app: &mut App) -> PlayerLook {
+    let player = player(app);
+    let look = *app.world().resource::<PlayerLook>();
+    let colors = colors_of(app, player);
+    let count = |expected: Color| colors.iter().filter(|color| **color == expected).count();
+
+    assert_eq!(count(look.hair.color()), 5, "{look:?}");
+    // The chest and both sleeves
+    assert_eq!(count(look.shirt.color()), 3, "{look:?}");
+    look
 }
 
 /// Where all the zombies are, the player excluded
@@ -787,12 +800,11 @@ fn death_ends_the_game_and_r_restarts_it() {
 #[test]
 fn dead_player_turns_into_a_zombie_and_walks_away() {
     let mut app = started_game();
-    let hair = Color::srgb(0.98, 0.80, 0.12);
+    let look = look_of_the_player(&mut app);
+    let (hair, shirt) = (look.hair.color(), look.shirt.color());
     let player = kill_the_player(&mut app);
     let place = position_of(&app, player);
     let colors_alive = colors_of(&mut app, player);
-    let hair_count = |colors: &[Color]| colors.iter().filter(|color| **color == hair).count();
-    assert_eq!(hair_count(&colors_alive), 5);
 
     // Slowly: they are still at it after 3.8 s
     run(&mut app, 3 * FRAMES_PER_SECOND + 45);
@@ -802,8 +814,13 @@ fn dead_player_turns_into_a_zombie_and_walks_away() {
     run(&mut app, FRAMES_PER_SECOND / 2);
     assert!(app.world().get::<Transformation>(player).is_none());
     let colors_dead = colors_of(&mut app, player);
-    assert_ne!(colors_dead, colors_alive);
-    assert_eq!(hair_count(&colors_dead), 5, "they keep their hair");
+    for (alive, dead) in colors_alive.into_iter().zip(colors_dead) {
+        if alive == hair {
+            assert_eq!(dead, hair, "they keep their hair");
+        } else if alive == shirt {
+            assert_ne!(dead, shirt, "their shirt gets dirty");
+        }
+    }
 
     // Nobody holds the keys any more
     let mut longest_way = 0f32;
@@ -818,6 +835,7 @@ fn dead_player_turns_into_a_zombie_and_walks_away() {
 fn restart_during_the_transformation_gives_a_healthy_player() {
     let mut app = started_game();
     let first_player = player(&mut app);
+    let first_look = look_of_the_player(&mut app);
     let colors_alive = colors_of(&mut app, first_player);
     let entities = |app: &mut App| -> Vec<Entity> {
         let world = app.world_mut();
@@ -841,12 +859,40 @@ fn restart_during_the_transformation_gives_a_healthy_player() {
     tap(&mut app, KeyCode::KeyR);
 
     let second_player = player(&mut app);
-    assert_eq!(colors_of(&mut app, second_player), colors_alive);
+    let second_look = look_of_the_player(&mut app);
+    assert_ne!(second_look.hair, first_look.hair);
+    assert_ne!(second_look.shirt, first_look.shirt);
+    // The rest of their body is as it was
+    let healed = colors_of(&mut app, second_player);
+    for (before, after) in colors_alive.into_iter().zip(healed) {
+        if before == first_look.hair.color() {
+            assert_eq!(after, second_look.hair.color());
+        } else if before == first_look.shirt.color() {
+            assert_eq!(after, second_look.shirt.color());
+        } else {
+            assert_eq!(after, before);
+        }
+    }
     assert_eq!(camera_height(&mut app), height);
     assert!(take_cries(&mut app).is_empty());
     // Nothing of the last game is left, neither their gun nor the zombies
     for entity in game_entities {
         assert!(app.world().get_entity(entity).is_err());
+    }
+}
+
+#[test]
+fn player_looks_different_in_every_game() {
+    let mut app = started_game();
+    let mut last_look = look_of_the_player(&mut app);
+
+    for _ in 0..30 {
+        kill_the_player(&mut app);
+        tap(&mut app, KeyCode::KeyR);
+        let look = look_of_the_player(&mut app);
+        assert_ne!(look.hair, last_look.hair);
+        assert_ne!(look.shirt, last_look.shirt);
+        last_look = look;
     }
 }
 

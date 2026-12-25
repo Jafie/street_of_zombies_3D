@@ -4,6 +4,7 @@ use std::f32::consts::FRAC_PI_2;
 
 use bevy::ecs::hierarchy::ChildSpawnerCommands;
 use bevy::prelude::*;
+use rand::Rng;
 
 use super::{glowing, matte, BoxPart, FlashingPart, ModelAssets};
 use crate::animation::{Limb, RiseFromGround};
@@ -39,19 +40,119 @@ pub enum CharacterModel {
     Bodybuilder,
 }
 
-/// The colors of the player, alive then once turned into a zombie. Only their hair stays the same.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HairColor {
+    Blonde,
+    Brown,
+    Black,
+    Red,
+}
+
+impl HairColor {
+    pub const ALL: [HairColor; 4] = [
+        HairColor::Blonde,
+        HairColor::Brown,
+        HairColor::Black,
+        HairColor::Red,
+    ];
+
+    pub fn color(self) -> Color {
+        match self {
+            HairColor::Blonde => Color::srgb(0.98, 0.80, 0.12),
+            HairColor::Brown => Color::srgb(0.36, 0.19, 0.08),
+            // Darker than the road at night, to stand out against it
+            HairColor::Black => Color::srgb(0.025, 0.025, 0.04),
+            HairColor::Red => Color::srgb(0.74, 0.19, 0.05),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShirtColor {
+    Black,
+    White,
+    Green,
+    Red,
+    Yellow,
+}
+
+impl ShirtColor {
+    pub const ALL: [ShirtColor; 5] = [
+        ShirtColor::Black,
+        ShirtColor::White,
+        ShirtColor::Green,
+        ShirtColor::Red,
+        ShirtColor::Yellow,
+    ];
+
+    pub fn color(self) -> Color {
+        match self {
+            ShirtColor::Black => Color::srgb(0.02, 0.02, 0.025),
+            ShirtColor::White => Color::srgb(0.86, 0.86, 0.84),
+            ShirtColor::Green => Color::srgb(0.05, 0.42, 0.14),
+            ShirtColor::Red => Color::srgb(0.70, 0.05, 0.06),
+            ShirtColor::Yellow => Color::srgb(0.90, 0.68, 0.06),
+        }
+    }
+
+    /// The same shirt on a zombie: as if it came out of the ground
+    fn dirty_color(self) -> Color {
+        self.color().mix(&DIRT, 0.5)
+    }
+}
+
+/// What changes in the appearance of the player from one game to the next
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlayerLook {
+    pub hair: HairColor,
+    pub shirt: ShirtColor,
+}
+
+impl PlayerLook {
+    pub fn random(rng: &mut impl Rng) -> Self {
+        loop {
+            let look = PlayerLook {
+                hair: HairColor::ALL[rng.gen_range(0..HairColor::ALL.len())],
+                shirt: ShirtColor::ALL[rng.gen_range(0..ShirtColor::ALL.len())],
+            };
+            if look.is_easy_to_see() {
+                return look;
+            }
+        }
+    }
+
+    /// Nobody would find a player all in black at night
+    fn is_easy_to_see(self) -> bool {
+        (self.hair, self.shirt) != (HairColor::Black, ShirtColor::Black)
+    }
+
+    /// Another random one, with neither the same hair nor the same shirt
+    pub fn another(self, rng: &mut impl Rng) -> Self {
+        loop {
+            let look = PlayerLook::random(rng);
+            if look.hair != self.hair && look.shirt != self.shirt {
+                return look;
+            }
+        }
+    }
+}
+
+/// The colors of the player, alive then once turned into a zombie. Those of their hair and of their
+/// shirt are in their `PlayerLook`. Only their hair stays the same.
 const PLAYER_SKIN: [Color; 2] = [Color::srgb(0.93, 0.70, 0.55), Color::srgb(0.47, 0.60, 0.50)];
-const PLAYER_TOP: [Color; 2] = [Color::srgb(0.05, 0.42, 0.14), Color::srgb(0.07, 0.23, 0.12)];
 const PLAYER_TROUSERS: [Color; 2] = [Color::srgb(0.20, 0.20, 0.25), Color::srgb(0.17, 0.14, 0.14)];
 const PLAYER_EYES: [Color; 2] = [Color::srgb(0.10, 0.25, 0.55), Color::BLACK];
+/// What makes the shirt of a zombie dirty
+const DIRT: Color = Color::srgb(0.10, 0.08, 0.07);
 /// The light of the eyes of a zombie
 const ZOMBIE_EYES: LinearRgba = LinearRgba::rgb(5.0, 0.4, 0.1);
 
-/// The player is alone to use them, so changing one changes the player only
+/// The player is alone to use them, so changing one changes the player only. `paint_player` gives them
+/// the colors of their look before each game.
 pub(super) struct PlayerMaterials {
     skin: Handle<StandardMaterial>,
     hair: Handle<StandardMaterial>,
-    top: Handle<StandardMaterial>,
+    shirt: Handle<StandardMaterial>,
     trousers: Handle<StandardMaterial>,
     shoes: Handle<StandardMaterial>,
     eyes: Handle<StandardMaterial>,
@@ -62,8 +163,8 @@ impl PlayerMaterials {
     pub(super) fn new(materials: &mut Assets<StandardMaterial>) -> Self {
         PlayerMaterials {
             skin: materials.add(matte(PLAYER_SKIN[0])),
-            hair: materials.add(matte(Color::srgb(0.98, 0.80, 0.12))),
-            top: materials.add(matte(PLAYER_TOP[0])),
+            hair: materials.add(matte(HairColor::Blonde.color())),
+            shirt: materials.add(matte(ShirtColor::Green.color())),
             trousers: materials.add(matte(PLAYER_TROUSERS[0])),
             shoes: materials.add(matte(Color::srgb(0.06, 0.05, 0.06))),
             eyes: materials.add(matte(PLAYER_EYES[0])),
@@ -289,7 +390,7 @@ impl ModelAssets {
         let PlayerMaterials {
             skin,
             hair,
-            top,
+            shirt,
             eyes,
             blood,
             ..
@@ -299,7 +400,7 @@ impl ModelAssets {
             chest,
             &[
                 // Torso, neck
-                (Vec3::new(19., 16., 11.), Vec3::new(0., 8., 0.), top),
+                (Vec3::new(19., 16., 11.), Vec3::new(0., 8., 0.), shirt),
                 (Vec3::new(6., 4., 6.), Vec3::new(0., 17., 0.), skin),
             ],
         );
@@ -348,7 +449,7 @@ impl ModelAssets {
                     self.spawn_boxes(
                         arm,
                         &[
-                            (Vec3::new(6., 7., 6.), Vec3::new(0., -2., 0.), top),
+                            (Vec3::new(6., 7., 6.), Vec3::new(0., -2., 0.), shirt),
                             (Vec3::new(5., 14., 5.), Vec3::new(0., -12., 0.), skin),
                         ],
                     );
@@ -406,17 +507,23 @@ impl ModelAssets {
     ///
     /// # Arguments
     ///
+    /// * `look` - The colors of their hair and of their shirt in this game
     /// * `infection` - From 0, alive, to 1, a zombie
     /// * `eye_glow` - From 0 to 1, how much their eyes shine
     pub fn paint_player(
         &self,
         materials: &mut Assets<StandardMaterial>,
+        look: PlayerLook,
         infection: f32,
         eye_glow: f32,
     ) {
         for (material, [alive, zombie]) in [
             (&self.player.skin, PLAYER_SKIN),
-            (&self.player.top, PLAYER_TOP),
+            (&self.player.hair, [look.hair.color(); 2]),
+            (
+                &self.player.shirt,
+                [look.shirt.color(), look.shirt.dirty_color()],
+            ),
             (&self.player.trousers, PLAYER_TROUSERS),
             (&self.player.eyes, PLAYER_EYES),
         ] {
@@ -909,6 +1016,26 @@ mod tests {
         });
         world.flush();
         world
+    }
+
+    #[test]
+    fn look_always_changes_and_every_color_comes() {
+        let mut rng = rand::thread_rng();
+        let mut looks = vec![PlayerLook::random(&mut rng)];
+        for _ in 0..500 {
+            looks.push(looks[looks.len() - 1].another(&mut rng));
+        }
+
+        for pair in looks.windows(2) {
+            assert_ne!(pair[0].hair, pair[1].hair);
+            assert_ne!(pair[0].shirt, pair[1].shirt);
+        }
+        for hair in HairColor::ALL {
+            for shirt in ShirtColor::ALL {
+                let look = PlayerLook { hair, shirt };
+                assert_eq!(looks.contains(&look), look.is_easy_to_see(), "{look:?}");
+            }
+        }
     }
 
     #[test]
