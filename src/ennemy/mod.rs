@@ -66,7 +66,7 @@ pub fn spawn_ennemy(
     ennemy.with_children(|ennemy| models.spawn_character(ennemy, kind.model()));
 
     match kind {
-        EnnemyKind::Walker | EnnemyKind::Runner | EnnemyKind::Bodybuilder => {
+        EnnemyKind::Walker | EnnemyKind::Dog | EnnemyKind::Bodybuilder => {
             ennemy.insert(ENNEMY_BITE)
         }
         EnnemyKind::Gunner => ennemy.insert((

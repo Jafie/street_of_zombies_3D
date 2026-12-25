@@ -1,23 +1,32 @@
-//! Bonus drops: they appear at random, wait on the ground, and are picked up on contact.
+//! Bonus drops: they appear at random, and never too late. They wait on the ground, and are picked up
+//! on contact.
 
 use std::f32::consts::TAU;
+use std::ops::Range;
 
+use bevy::ecs::system::SystemParam;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use rand::Rng;
 
 use crate::bonus::{BonusKind, BonusSlot};
 use crate::combat::Weapon;
-use crate::game::{despawn_on_restart, random_position_around};
+use crate::game::{despawn_on_restart, is_outside_arena, random_position_around};
 use crate::math::{ground_to_world, world_to_ground};
 use crate::model::ModelAssets;
 use crate::physics::{Hitbox, Obstacles};
-use crate::player::Player;
+use crate::player::{Player, PLAYER_BODY};
 
 const BONUS_TIME_ON_GROUND: f32 = 8.0;
 const BONUS_DROP_HITBOX: Hitbox = Hitbox(Vec2::new(20., 20.));
 const MAXIMUM_NUMBER_OF_BONUS_ON_MAP: usize = 1;
 const BONUS_SPAWN_CHANCE_PER_SECOND: f32 = 0.05;
+/// Longest time the player waits for a drop near them: then one appears for sure
+const GUARANTEED_BONUS_SECS: f32 = 15.0;
+/// How far from the player it appears: not right on them, but reached within a second
+const NEAR_PLAYER: Range<f32> = 120.0..260.0;
+/// Places tried near the player before looking further
+const NEAR_PLAYER_TRIES: usize = 60;
 /// Free space around a new drop, for the player to reach it
 const DROP_CLEARANCE: f32 = 25.0;
 
@@ -34,7 +43,7 @@ const GLOW_RANGE: f32 = 160.0;
 
 /// A bonus drop waiting on the map to be picked up
 #[derive(Component, Debug)]
-pub(super) struct BonusDrop {
+pub struct BonusDrop {
     kind: BonusKind,
     remaining_time_on_ground: f32,
 }
@@ -64,6 +73,59 @@ impl BonusDrop {
 fn is_bonus_spawn_triggered(roll: f32, delta_secs: f32, bonus_on_map: usize) -> bool {
     bonus_on_map < MAXIMUM_NUMBER_OF_BONUS_ON_MAP
         && roll < BONUS_SPAWN_CHANCE_PER_SECOND * delta_secs
+}
+
+/// Time spent without any new drop near the player
+#[derive(Resource, Default)]
+pub(super) struct BonusWait(f32);
+
+impl BonusWait {
+    /// Let time pass. True when a drop shall appear now, whatever the luck.
+    fn tick(&mut self, delta_secs: f32) -> bool {
+        self.0 += delta_secs;
+        self.0 >= GUARANTEED_BONUS_SECS
+    }
+
+    /// Start waiting again if this drop is near enough. One that the player may not see does not
+    /// count.
+    fn notice_drop(&mut self, distance_from_player: f32) {
+        if distance_from_player <= NEAR_PLAYER.end {
+            self.0 = 0.;
+        }
+    }
+}
+
+pub(super) fn reset_bonus_wait_system(mut wait: ResMut<BonusWait>) {
+    *wait = BonusWait::default();
+}
+
+/// Somewhere around the player where they can step
+fn random_drop_position(player_position: Vec2, obstacles: &Obstacles) -> Vec2 {
+    loop {
+        let position = random_position_around(player_position);
+        if obstacles.is_free(position, DROP_CLEARANCE) {
+            return position;
+        }
+    }
+}
+
+/// A place next to the player, straight ahead if possible: behind a wall, it could be a long way
+fn near_drop_position(player_position: Vec2, obstacles: &Obstacles, rng: &mut impl Rng) -> Vec2 {
+    let places: Vec<Vec2> = (0..NEAR_PLAYER_TRIES)
+        .map(|_| {
+            let direction = Vec2::from_angle(rng.gen_range(0.0..TAU));
+            player_position + direction * rng.gen_range(NEAR_PLAYER)
+        })
+        .filter(|place| !is_outside_arena(*place) && obstacles.is_free(*place, DROP_CLEARANCE))
+        .collect();
+
+    places
+        .iter()
+        // The player may be against a wall themselves: only the middle of the way matters
+        .find(|place| obstacles.is_way_free(player_position, **place, PLAYER_BODY.0 / 2.))
+        .or(places.first())
+        .copied()
+        .unwrap_or_else(|| random_drop_position(player_position, obstacles))
 }
 
 /// Despawn the drops left on the ground for too long
@@ -105,50 +167,48 @@ pub(super) fn pick_up_bonus_drops_system(
     }
 }
 
-/// Randomly drop a new bonus around the player
+/// Randomly drop a new bonus around the player, or next to them when they waited for too long
 pub(super) fn spawn_bonus_drops_system(
-    mut commands: Commands,
-    models: Res<ModelAssets>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut spawner: DropSpawner,
     time: Res<Time>,
     obstacles: Res<Obstacles>,
     drops: Query<(), With<BonusDrop>>,
-    player: Query<&Transform, With<Player>>,
+    player: Single<&Transform, With<Player>>,
+    mut wait: ResMut<BonusWait>,
 ) {
-    let Ok(player_transform) = player.single() else {
-        return;
-    };
+    let player_position = world_to_ground(player.translation);
     let mut rng = rand::thread_rng();
 
-    if is_bonus_spawn_triggered(rng.gen::<f32>(), time.delta_secs(), drops.iter().count()) {
-        let player_position = world_to_ground(player_transform.translation);
-        let position = loop {
-            let position = random_position_around(player_position);
-            if obstacles.is_free(position, DROP_CLEARANCE) {
-                break position;
-            }
-        };
-        spawn_bonus_drop(
-            &mut commands,
-            &models,
-            &mut materials,
-            BonusKind::random(&mut rng),
-            position,
-        );
-    }
+    let position = if wait.tick(time.delta_secs()) {
+        near_drop_position(player_position, &obstacles, &mut rng)
+    } else if is_bonus_spawn_triggered(rng.gen::<f32>(), time.delta_secs(), drops.iter().count()) {
+        random_drop_position(player_position, &obstacles)
+    } else {
+        return;
+    };
+
+    wait.notice_drop(position.distance(player_position));
+    spawn_bonus_drop(&mut spawner, BonusKind::random(&mut rng), position);
 }
 
 /// Marks the floating model of a drop
 #[derive(Component)]
 pub(super) struct FloatingModel;
 
-fn spawn_bonus_drop(
-    commands: &mut Commands,
-    models: &ModelAssets,
-    materials: &mut Assets<StandardMaterial>,
-    kind: BonusKind,
-    position: Vec2,
-) {
+/// What it takes to spawn a drop
+#[derive(SystemParam)]
+pub(super) struct DropSpawner<'w, 's> {
+    commands: Commands<'w, 's>,
+    models: Res<'w, ModelAssets>,
+    materials: ResMut<'w, Assets<StandardMaterial>>,
+}
+
+fn spawn_bonus_drop(spawner: &mut DropSpawner, kind: BonusKind, position: Vec2) {
+    let DropSpawner {
+        commands,
+        models,
+        materials,
+    } = spawner;
     let color = kind.color();
     let material = materials.add(StandardMaterial {
         base_color: color,
@@ -221,6 +281,8 @@ mod tests {
 
     use super::*;
     use crate::combat::WeaponStats;
+    use crate::game::ARENA_HALF_SIZE;
+    use crate::physics::Obstacle;
 
     #[test]
     fn bonus_drop_keeps_its_kind() {
@@ -262,6 +324,45 @@ mod tests {
             0.016,
             MAXIMUM_NUMBER_OF_BONUS_ON_MAP
         ));
+    }
+
+    #[test]
+    fn drop_is_guaranteed_after_15_seconds() {
+        let mut wait = BonusWait::default();
+
+        assert!(!wait.tick(14.9));
+        assert!(wait.tick(0.2));
+    }
+
+    #[test]
+    fn only_a_drop_near_the_player_restarts_the_wait() {
+        let mut wait = BonusWait::default();
+        wait.tick(14.9);
+
+        wait.notice_drop(NEAR_PLAYER.end + 1.);
+        assert!(wait.tick(0.2));
+
+        wait.notice_drop(NEAR_PLAYER.end - 1.);
+        assert!(!wait.tick(14.9));
+    }
+
+    #[test]
+    fn guaranteed_drop_is_near_the_player_and_out_of_the_obstacles() {
+        let wall = Obstacle::block(Vec2::new(100., 0.), Vec2::new(40., 2000.), Vec2::X);
+        let obstacles = Obstacles::new(&[wall]);
+        let mut rng = rand::thread_rng();
+
+        // Against the wall, and in a corner of the arena
+        for player in [Vec2::new(60., 0.), ARENA_HALF_SIZE] {
+            for _ in 0..200 {
+                let position = near_drop_position(player, &obstacles, &mut rng);
+
+                assert!(NEAR_PLAYER.contains(&position.distance(player)));
+                assert!(!is_outside_arena(position));
+                assert!(obstacles.is_free(position, DROP_CLEARANCE));
+                assert_eq!(position.x > 100., player.x > 100., "behind the wall");
+            }
+        }
     }
 
     #[test]

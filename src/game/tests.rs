@@ -10,7 +10,7 @@ use bevy::state::app::StatesPlugin;
 use bevy::time::TimeUpdateStrategy;
 
 use super::{clamp_to_arena, gameplay_plugin, GameAssets, GameState};
-use crate::bonus::{BonusKind, BonusSlot};
+use crate::bonus::{BonusDrop, BonusKind, BonusSlot};
 use crate::combat::{Aim, Boomerang, Faction, Health, Hit, Projectile, Weapon, WeaponStats};
 use crate::ennemy::{spawn_ennemy, Ennemy, EnnemyKind};
 use crate::hud;
@@ -350,7 +350,7 @@ fn shooting_kills_and_scores() {
 fn zombies_without_a_gun_reach_the_player_and_bite() {
     for (kind, reach) in [
         (EnnemyKind::Walker, 30.),
-        (EnnemyKind::Runner, 30.),
+        (EnnemyKind::Dog, 30.),
         // Larger: it stops further away
         (EnnemyKind::Bodybuilder, 40.),
     ] {
@@ -605,6 +605,44 @@ fn boomerang_hits_the_nearest_zombies_without_aiming() {
     assert_eq!(world.query::<&Boomerang>().iter(world).count(), 0);
 }
 
+/// In the city, where the walls leave less room, and from the first seconds of the game
+#[test]
+fn bonus_appears_near_the_player_at_least_every_15_seconds() {
+    let mut app = game_in_the_city();
+    tap(&mut app, KeyCode::Space);
+    let player = player(&mut app);
+    let mut known_drops: Vec<Entity> = Vec::new();
+    let mut frames_without_drop = 0;
+    let mut near_drop_count = 0;
+
+    // The frames last 16 ms. One more second, for the rounding.
+    let longest_wait = Duration::from_secs(16).as_millis() / FRAME.as_millis();
+    for _ in 0..100 * FRAMES_PER_SECOND {
+        app.world_mut().entity_mut(player).insert(Health::new(5));
+        run(&mut app, 1);
+
+        let player_position = position_of(&app, player);
+        let world = app.world_mut();
+        let drops: Vec<(Entity, Vec2)> = world
+            .query_filtered::<(Entity, &Transform), With<BonusDrop>>()
+            .iter(world)
+            .map(|(drop, transform)| (drop, world_to_ground(transform.translation)))
+            .collect();
+        frames_without_drop += 1;
+        for (drop, position) in drops {
+            if !known_drops.contains(&drop) {
+                known_drops.push(drop);
+                if position.distance(player_position) < 300. {
+                    frames_without_drop = 0;
+                    near_drop_count += 1;
+                }
+            }
+        }
+        assert!(frames_without_drop < longest_wait);
+    }
+    assert!(near_drop_count >= 6, "{near_drop_count}");
+}
+
 #[test]
 fn killed_zombie_falls_then_disappears() {
     let mut app = started_game();
@@ -781,31 +819,34 @@ fn restart_during_the_transformation_gives_a_healthy_player() {
     let mut app = started_game();
     let first_player = player(&mut app);
     let colors_alive = colors_of(&mut app, first_player);
-    let count_entities = |app: &mut App| {
+    let entities = |app: &mut App| -> Vec<Entity> {
         let world = app.world_mut();
-        world.query::<&Transform>().iter(world).count()
+        let mut query = world.query_filtered::<Entity, With<Transform>>();
+        query.iter(world).collect()
     };
     let camera_height = |app: &mut App| {
         let world = app.world_mut();
         let mut cameras = world.query_filtered::<&Transform, With<Camera3d>>();
         cameras.single(world).unwrap().translation.y
     };
-    let (entity_count, height) = (count_entities(&mut app), camera_height(&mut app));
+    let (first_entities, height) = (entities(&mut app), camera_height(&mut app));
 
     kill_the_player(&mut app);
     run(&mut app, 3 * FRAMES_PER_SECOND);
     assert!(camera_height(&mut app) < 0.3 * height);
     assert_ne!(colors_of(&mut app, first_player), colors_alive);
+    let mut game_entities = entities(&mut app);
+    game_entities.retain(|entity| !first_entities.contains(entity));
+    assert!(!game_entities.is_empty(), "their gun is on the ground");
     tap(&mut app, KeyCode::KeyR);
 
     let second_player = player(&mut app);
     assert_eq!(colors_of(&mut app, second_player), colors_alive);
     assert_eq!(camera_height(&mut app), height);
     assert!(take_cries(&mut app).is_empty());
-    // Their gun is not left on the ground. A zombie may have come: it has more parts than a gun.
-    let zombie_count = zombie_positions(&mut app).len();
-    if zombie_count == 0 {
-        assert_eq!(count_entities(&mut app), entity_count);
+    // Nothing of the last game is left, neither their gun nor the zombies
+    for entity in game_entities {
+        assert!(app.world().get_entity(entity).is_err());
     }
 }
 
@@ -835,7 +876,7 @@ fn zombies_make_way_then_wander_after_the_game() {
     let kinds = [
         EnnemyKind::Walker,
         EnnemyKind::Gunner,
-        EnnemyKind::Runner,
+        EnnemyKind::Dog,
         EnnemyKind::Bodybuilder,
     ];
     let zombies: Vec<Entity> = (0..12)
@@ -990,6 +1031,32 @@ fn long_game_in_the_city_keeps_the_zombies_out_of_the_walls() {
     }
 }
 
+/// Straight ahead in every direction, from all over the city: nothing shall push the characters into
+/// an obstacle
+#[test]
+fn nobody_can_be_squeezed_into_an_obstacle() {
+    let app = game_in_the_city();
+    let obstacles = app.world().resource::<Obstacles>();
+
+    // A character of normal size, and the largest one
+    for radius in [17., 25.5] {
+        for (column, row) in (-31..=31).flat_map(|x| (-19..=19).map(move |y| (x, y))) {
+            let start = Vec2::new(column as f32, row as f32) * 45.;
+            if !obstacles.is_free(start, radius) {
+                continue;
+            }
+            for turn in 0..8 {
+                let heading = Vec2::from_angle((turn as f32 + 0.3 * column as f32) * TAU / 8.);
+                let mut position = start;
+                for _ in 0..40 {
+                    position = obstacles.walk(position, position + heading * 3., radius);
+                    assert!(obstacles.is_free(position, radius - 2.), "{position}");
+                }
+            }
+        }
+    }
+}
+
 /// From another district, around everything in between
 #[test]
 fn zombie_finds_the_player_through_the_city() {
@@ -1002,7 +1069,7 @@ fn zombie_finds_the_player_through_the_city() {
         let mut app = game_in_the_city();
         tap(&mut app, KeyCode::Space);
         let player = player(&mut app);
-        let zombie = spawn_zombie(&mut app, EnnemyKind::Runner, start);
+        let zombie = spawn_zombie(&mut app, EnnemyKind::Dog, start);
 
         let mut closest = f32::MAX;
         for _ in 0..40 * FRAMES_PER_SECOND {

@@ -18,6 +18,9 @@ const PROJECTILE_STEP: f32 = 6.0;
 const SMALLEST_WALK_STEP: f32 = 2.5;
 /// Getting out of an obstacle can lead into its neighbour: how many times to start again
 const PUSH_OUT_PASSES: usize = 3;
+/// How much a character may overlap what it touches. More than that, it is squeezed between two
+/// obstacles, or against the border of the arena.
+const OVERLAP_TOLERANCE: f32 = 1.5;
 
 /// The footprint of something solid: a rectangle turned in any direction, or a disc
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -196,13 +199,23 @@ impl Obstacles {
         clamp_to_arena(position)
     }
 
-    /// Walk from a position to another, sliding along the obstacles on the way. Done in small steps:
-    /// on a slow computer, a single one could go through a wall.
+    /// Walk from a position to another, sliding along the obstacles on the way, and stopping where there
+    /// is not enough room. Done in small steps: on a slow computer, a single one could go through a
+    /// wall.
     pub fn walk(&self, from: Vec2, to: Vec2, radius: f32) -> Vec2 {
         let step_count = (from.distance(to) / radius).ceil().max(1.0);
         let step = (to - from) / step_count;
 
-        (0..step_count as u32).fold(from, |position, _| self.push_out(position + step, radius))
+        (0..step_count as u32).fold(from, |position, _| {
+            let next_position = self.push_out(position + step, radius);
+            // Someone already squeezed can still walk out of there
+            let smallest_space = (radius - OVERLAP_TOLERANCE).min(self.space_around(position));
+            if self.space_around(next_position) < smallest_space {
+                position
+            } else {
+                next_position
+            }
+        })
     }
 
     /// Where a projectile going straight from a position to another hits an obstacle, if it does
@@ -229,6 +242,47 @@ mod tests {
     use super::*;
 
     const RADIUS: f32 = 10.0;
+
+    /// Walk straight ahead for a long time, and never overlap an obstacle on the way
+    fn walk_without_overlap(obstacles: &Obstacles, start: Vec2, direction: Vec2) -> Vec2 {
+        (0..200).fold(start, |position, _| {
+            let next_position = obstacles.walk(position, position + direction * 3.0, RADIUS);
+            assert!(
+                obstacles.is_free(next_position, RADIUS - OVERLAP_TOLERANCE),
+                "{next_position}"
+            );
+            next_position
+        })
+    }
+
+    #[test]
+    fn character_does_not_squeeze_between_a_wall_and_a_post() {
+        // There are 17 between them, for a character 20 wide: almost enough
+        let wall = Obstacle::block(Vec2::new(-13.5, 0.0), Vec2::splat(13.0), Vec2::X);
+        let post = Obstacle::disc(Vec2::new(13.5, 0.0), 3.5);
+        let obstacles = Obstacles::new(&[wall, post]);
+
+        for direction in [Vec2::NEG_Y, Vec2::new(-0.2, -0.98), Vec2::new(0.05, -1.0)] {
+            let position = walk_without_overlap(&obstacles, Vec2::new(0.0, 60.0), direction);
+            // It can still walk away
+            let away = obstacles.walk(position, position + Vec2::Y * 30.0, RADIUS);
+            assert!(away.y > position.y + 20.0);
+        }
+    }
+
+    #[test]
+    fn border_does_not_push_a_character_into_an_obstacle() {
+        // Nobody can pass between the border and this one, which leads there
+        let center = Vec2::new(0.0, ARENA_HALF_SIZE.y - 30.0);
+        let slope = Obstacle::block(center, Vec2::new(80.0, 20.0), Vec2::new(0.8, 0.6));
+        let obstacles = Obstacles::new(&[slope]);
+
+        for y in [-60.0, -20.0, 0.0] {
+            let start = Vec2::new(-90.0, ARENA_HALF_SIZE.y + y);
+            walk_without_overlap(&obstacles, start, Vec2::X);
+            walk_without_overlap(&obstacles, start, Vec2::new(0.8, 0.6));
+        }
+    }
 
     /// A wall in the middle, 100 wide and 20 deep
     fn wall() -> Obstacle {

@@ -5,7 +5,7 @@ mod score;
 
 pub use difficulty::{Difficulty, DIFFICULTY_LEVELS};
 #[cfg(test)]
-pub use difficulty::{EXTREME_LEVEL, HARD_LEVEL, MAX_DIFFICULTY_LEVEL};
+pub use difficulty::{HARD_LEVEL, MAX_DIFFICULTY_LEVEL, STILL_OK_LEVEL};
 pub use score::{PointValue, Score};
 
 use bevy::prelude::*;

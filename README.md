@@ -37,14 +37,15 @@ it. New kinds of zombies then join the first one:
 | Green | EASY | Follows you at half your speed, and bites |
 | Large purple bodybuilder, rare | NORMAL | Follows you at 0.3 times your speed, and bites. Has 10 lives instead of 3, and a deeper voice |
 | Dark green with a gun | HARD | Follows you at 0.3 times your speed, and shoots at you |
-| Yellow | EXTREME | Follows you as fast as you run, and bites |
+| Zombie dog, rare | STILL OK? | Runs at you as fast as you do, and bites |
 
 A bite costs one life, then nothing can bite you for a second.
 
 When you lose the last one, you slowly turn into a zombie, and wander in the city with the others until
 you press R. No new zombie appears in the meantime.
 
-Step on the weapons floating over the ground to pick them up. A new one replaces the one you have.
+Step on the weapons floating over the ground to pick them up. A new one replaces the one you have. They
+appear at random, and one appears near you at least every 15 seconds.
 
 - The golden **machine gun** lasts 10 seconds.
 - The blue **bazooka** has 3 rockets, and cannot be reloaded. A rocket always explodes: on a zombie,
@@ -52,7 +53,7 @@ Step on the weapons floating over the ground to pick them up. A new one replaces
 - The orange **shotgun** has 10 shots. Each fires 5 bullets at once, in different directions, half as
   often as the normal gun.
 - The green **boomerang** can be thrown 4 times. It flies to the nearest zombie by itself, then bounces
-  from one to the next, up to 5 hits, over the obstacles. It prefers zombies it has not hit yet, and disappears when nobody
+  from one to the next, up to 7 hits, over the obstacles. It prefers zombies it has not hit yet, and disappears when nobody
   is left but the last one it hit.
 
 ## Build

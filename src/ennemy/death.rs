@@ -70,18 +70,25 @@ struct Corpse {
 impl Corpse {
     /// The corpse of a zombie standing at `standing`, killed by a hit going along `hit_direction`.
     /// The obstacles stop it.
-    fn new(standing: Transform, hit_direction: Vec2, obstacles: &Obstacles) -> Self {
+    fn new(
+        kind: EnnemyKind,
+        standing: Transform,
+        hit_direction: Vec2,
+        obstacles: &Obstacles,
+    ) -> Self {
         let facing = world_to_ground(*standing.forward());
         let impact = hit_direction.normalize_or(-facing);
         let start = world_to_ground(standing.translation);
         let position = obstacles.walk(start, start + impact * KNOCKBACK_DISTANCE, CORPSE_RADIUS);
 
-        // Hit from the front it falls on its back, hit from behind it falls on its face
-        let facing = if facing.dot(impact) > 0. {
-            impact
+        // Hit from the front it falls on its back, hit from behind it falls on its face. A dog turns
+        // to fall on its side.
+        let axis = if kind.falls_on_its_side() {
+            impact.perp()
         } else {
-            -impact
+            impact
         };
+        let facing = if facing.dot(axis) > 0. { axis } else { -axis };
         let tipping_axis = Vec3::Y.cross(ground_to_world(impact, 0.));
         let lying_rotation =
             Quat::from_axis_angle(tipping_axis, FRAC_PI_2) * facing_rotation(facing);
@@ -154,14 +161,14 @@ fn turn_into_corpse_system(
     mut commands: Commands,
     mut hits: MessageReader<Hit>,
     obstacles: Res<Obstacles>,
-    ennemies: Query<&Transform, With<Ennemy>>,
+    ennemies: Query<(&EnnemyKind, &Transform), With<Ennemy>>,
 ) {
     for hit in hits.read().filter(|hit| hit.is_fatal) {
-        if let Ok(transform) = ennemies.get(hit.target) {
+        if let Ok((kind, transform)) = ennemies.get(hit.target) {
             commands
                 .entity(hit.target)
                 .remove::<Life>()
-                .insert(Corpse::new(*transform, hit.direction, &obstacles));
+                .insert(Corpse::new(*kind, *transform, hit.direction, &obstacles));
         }
     }
 }
@@ -243,7 +250,7 @@ mod tests {
 
         Corpse {
             elapsed_secs,
-            ..Corpse::new(standing, Vec2::X, &Obstacles::default())
+            ..Corpse::new(EnnemyKind::Walker, standing, Vec2::X, &Obstacles::default())
         }
     }
 
@@ -270,7 +277,12 @@ mod tests {
     #[test]
     fn corpse_keeps_its_size() {
         let standing = Transform::from_scale(Vec3::splat(1.5));
-        let mut corpse = Corpse::new(standing, Vec2::X, &Obstacles::default());
+        let mut corpse = Corpse::new(
+            EnnemyKind::Bodybuilder,
+            standing,
+            Vec2::X,
+            &Obstacles::default(),
+        );
 
         assert_eq!(corpse.transform().scale, standing.scale);
         corpse.elapsed_secs = FALL_DURATION_SECS;
@@ -288,13 +300,32 @@ mod tests {
     }
 
     #[test]
+    fn dog_falls_on_its_side() {
+        for facing in [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::new(0.3, -0.8)] {
+            let standing = Transform::from_rotation(facing_rotation(facing));
+            let mut dog = Corpse::new(EnnemyKind::Dog, standing, Vec2::X, &Obstacles::default());
+            dog.elapsed_secs = FALL_DURATION_SECS;
+
+            // Along the ground, neither its nose nor its tail in the air
+            assert!(dog.transform().forward().y.abs() < 1e-3);
+            assert!(dog.transform().up().dot(Vec3::X) > 0.999);
+        }
+    }
+
+    #[test]
     fn slow_hit_throws_as_far_as_a_fast_one() {
         let slow = Corpse::new(
+            EnnemyKind::Walker,
             Transform::default(),
             Vec2::new(0.1, 0.),
             &Obstacles::default(),
         );
-        let fast = Corpse::new(Transform::default(), Vec2::X, &Obstacles::default());
+        let fast = Corpse::new(
+            EnnemyKind::Walker,
+            Transform::default(),
+            Vec2::X,
+            &Obstacles::default(),
+        );
 
         assert_eq!(slow.lying.translation, fast.lying.translation);
     }
@@ -303,7 +334,7 @@ mod tests {
     fn corpse_stays_inside_the_arena() {
         let edge = clamp_to_arena(Vec2::new(5000., 0.));
         let standing = Transform::from_translation(ground_to_world(edge, 0.));
-        let corpse = Corpse::new(standing, Vec2::X, &Obstacles::default());
+        let corpse = Corpse::new(EnnemyKind::Walker, standing, Vec2::X, &Obstacles::default());
 
         assert_eq!(world_to_ground(corpse.lying.translation), edge);
     }
@@ -311,7 +342,12 @@ mod tests {
     #[test]
     fn corpse_is_not_thrown_into_a_wall() {
         let wall = Obstacle::block(Vec2::new(40., 0.), Vec2::new(20., 200.), Vec2::X);
-        let corpse = Corpse::new(Transform::default(), Vec2::X, &Obstacles::new(&[wall]));
+        let corpse = Corpse::new(
+            EnnemyKind::Walker,
+            Transform::default(),
+            Vec2::X,
+            &Obstacles::new(&[wall]),
+        );
 
         let position = world_to_ground(corpse.lying.translation);
         assert!(

@@ -19,7 +19,7 @@ const LEVEL_NAMES: [&str; DIFFICULTY_LEVELS] = [
 #[cfg(test)]
 pub const HARD_LEVEL: u32 = 2;
 #[cfg(test)]
-pub const EXTREME_LEVEL: u32 = 3;
+pub const STILL_OK_LEVEL: u32 = 4;
 pub const MAX_DIFFICULTY_LEVEL: u32 = DIFFICULTY_LEVELS as u32 - 1;
 const SECONDS_BEFORE_NEXT_LEVEL: u32 = 60;
 
@@ -110,7 +110,7 @@ mod tests {
     #[test]
     fn named_levels_test() {
         assert_eq!(difficulty_at_level(HARD_LEVEL).name(), "HARD");
-        assert_eq!(difficulty_at_level(EXTREME_LEVEL).name(), "EXTREME");
+        assert_eq!(difficulty_at_level(STILL_OK_LEVEL).name(), "STILL OK?");
     }
 
     #[test]

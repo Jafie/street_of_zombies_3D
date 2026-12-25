@@ -93,7 +93,7 @@ impl WeaponStats {
         max_amo: 4,
         is_reloadable: false,
         range: 700.0,
-        shot: Shot::Boomerang { max_hits: 5 },
+        shot: Shot::Boomerang { max_hits: 7 },
     };
 
     /// Slow projectiles and a few shots per reload. Held by the zombies with a gun.

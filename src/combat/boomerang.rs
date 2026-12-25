@@ -189,8 +189,18 @@ mod tests {
     use bevy::ecs::system::RunSystemOnce;
 
     use super::*;
+    use crate::combat::weapon::Shot;
 
     const TOUGH: u32 = 10;
+
+    /// The one of the bonus
+    fn boomerang() -> Boomerang {
+        let stats = WeaponStats::BOOMERANG;
+        let Shot::Boomerang { max_hits } = stats.shot else {
+            panic!("the boomerang bonus shall throw boomerangs");
+        };
+        Boomerang::new(stats, max_hits, Vec2::X)
+    }
 
     /// A world with a boomerang of the player at the center, heading right, and targets of the
     /// `faction` side
@@ -199,7 +209,7 @@ mod tests {
         world.init_resource::<Time>();
         world.init_resource::<Messages<Hit>>();
         world.spawn((
-            Boomerang::new(WeaponStats::BOOMERANG, 5, Vec2::X),
+            boomerang(),
             Transform::default(),
             BOOMERANG_HITBOX,
             Faction::Player,
@@ -240,13 +250,14 @@ mod tests {
     }
 
     #[test]
-    fn boomerang_hits_five_different_ennemies_from_the_nearest() {
-        // Each is the nearest of the previous one. The sixth is left alone.
-        let positions = [100., 220., 340., 460., 580., 700.].map(|x| (Vec2::new(-x, 0.), TOUGH));
+    fn boomerang_hits_seven_different_ennemies_from_the_nearest() {
+        // Each is the nearest of the previous one. The eighth is left alone.
+        let positions =
+            [100., 220., 340., 460., 580., 700., 820., 940.].map(|x| (Vec2::new(-x, 0.), TOUGH));
         let (mut world, targets) = world_with(Faction::Ennemy, &positions);
 
-        assert_eq!(targets_hit(&mut world), targets[..5]);
-        for target in &targets[..5] {
+        assert_eq!(targets_hit(&mut world), targets[..7]);
+        for target in &targets[..7] {
             assert_eq!(world.get::<Health>(*target).unwrap().current(), TOUGH - 1);
         }
     }
@@ -259,7 +270,7 @@ mod tests {
 
         let hits = targets_hit(&mut world);
 
-        assert_eq!(hits.len(), 5);
+        assert_eq!(hits.len(), 7);
         assert_eq!(hits[..3], targets);
     }
 
@@ -269,7 +280,7 @@ mod tests {
         let (mut world, targets) = world_with(Faction::Ennemy, &positions);
         let (a, b) = (targets[0], targets[1]);
 
-        assert_eq!(targets_hit(&mut world), [a, b, a, b, a]);
+        assert_eq!(targets_hit(&mut world), [a, b, a, b, a, b, a]);
     }
 
     #[test]
