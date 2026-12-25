@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <link rel="license" href="Credits.txt"/>
+    <title>Street of Zombies 3D</title>
+    <style>
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        background: #0b0e1a;
+        color: #9999a8;
+        font-family: sans-serif;
+        overflow: hidden;
+      }
+      /* Centered, and shrunk to fit in a small window. A transform keeps the size known by the game,
+         so the whole scoreboard stays visible. */
+      canvas {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%) scale(var(--game-scale, 1));
+        outline: none;
+      }
+    </style>
+  </head>
+  <body>
+    <p id="status">Loading the game...</p>
+    <script>
+      // Browsers keep audio suspended until the player interacts with the page, while the game opens
+      // its audio output at launch: remember it, and resume it on the first key press or click.
+      // This is a separate script because wasm.js picks up AudioContext as soon as it is imported.
+      const audioContexts = []
+      window.AudioContext = class extends window.AudioContext {
+        constructor(...args) {
+          super(...args)
+          audioContexts.push(this)
+        }
+      }
+      for (const event of ['keydown', 'pointerdown']) {
+        window.addEventListener(
+          event,
+          () => {
+            for (const context of audioContexts) {
+              if (context.state === 'suspended') context.resume()
+            }
+          },
+          { capture: true }
+        )
+      }
+    </script>
+    <script type="module">
+      import init from './target/wasm.js'
+
+      // Size of the window of the game, in src/main.rs
+      const GAME_WIDTH = 1280
+      const GAME_HEIGHT = 720
+      const fitGame = () => {
+        const scale = Math.min(1, innerWidth / GAME_WIDTH, innerHeight / GAME_HEIGHT)
+        document.documentElement.style.setProperty('--game-scale', scale)
+      }
+      window.addEventListener('resize', fitGame)
+      fitGame()
+
+      const status = document.getElementById('status')
+      // Bevy adds its canvas to the page when it starts
+      new MutationObserver((_, observer) => {
+        if (document.querySelector('canvas')) {
+          status.remove()
+          observer.disconnect()
+        }
+      }).observe(document.body, { childList: true })
+
+      init().catch((error) => {
+        // Bevy leaves `main` with an exception, to keep running in the background: not a failure
+        if (String(error).includes('Using exceptions for control flow')) return
+        status.textContent = 'The game could not start: it needs a browser with WebGL2.'
+        throw error
+      })
+    </script>
+  </body>
+</html>
