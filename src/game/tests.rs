@@ -148,11 +148,18 @@ fn spawn_zombie(app: &mut App, kind: EnnemyKind, position: Vec2) -> Entity {
     zombie.unwrap()
 }
 
-/// Spawn a zombie and kill it at once, with a hit going right
+/// Spawn a green zombie and kill it at once, with a hit going right
 fn kill_a_zombie(app: &mut App) -> Entity {
-    let zombie = spawn_zombie(app, EnnemyKind::Walker, Vec2::ZERO);
+    kill_a(app, EnnemyKind::Walker)
+}
+
+/// Spawn a zombie of some kind and kill it at once, with a hit going right
+fn kill_a(app: &mut App, kind: EnnemyKind) -> Entity {
+    let zombie = spawn_zombie(app, kind, Vec2::ZERO);
     let world = app.world_mut();
-    world.get_mut::<Health>(zombie).unwrap().take_damage(3);
+    let mut health = world.get_mut::<Health>(zombie).unwrap();
+    let remaining = health.current();
+    health.take_damage(remaining);
     world.write_message(Hit {
         target: zombie,
         direction: Vec2::X,
@@ -296,7 +303,12 @@ fn shooting_kills_and_scores() {
 
 #[test]
 fn zombies_without_a_gun_reach_the_player_and_bite() {
-    for kind in [EnnemyKind::Walker, EnnemyKind::Runner] {
+    for (kind, reach) in [
+        (EnnemyKind::Walker, 30.),
+        (EnnemyKind::Runner, 30.),
+        // Larger: it stops further away
+        (EnnemyKind::Bodybuilder, 40.),
+    ] {
         let mut app = started_game();
         let player = player(&mut app);
         let zombie = spawn_zombie(&mut app, kind, Vec2::ZERO);
@@ -307,12 +319,57 @@ fn zombies_without_a_gun_reach_the_player_and_bite() {
         assert_eq!(position_of(&app, zombie), start, "still climbing out");
         assert_eq!(app.world().get::<Health>(player), Some(&Health::new(5)));
 
-        run(&mut app, 2 * FRAMES_PER_SECOND);
+        run(&mut app, 5 * FRAMES_PER_SECOND / 2);
         let distance = position_of(&app, zombie).distance(position_of(&app, player));
-        assert!(distance < 30., "{kind:?} is {distance} away");
+        assert!(distance < reach, "{kind:?} is {distance} away");
         let health = app.world().get::<Health>(player).unwrap();
         assert!(health.current() < health.max());
     }
+}
+
+#[test]
+fn bodybuilder_is_larger_and_has_10_lives() {
+    let mut app = started_game();
+    let zombie = spawn_zombie(&mut app, EnnemyKind::Bodybuilder, Vec2::ZERO);
+
+    let hitbox = app.world().get::<Hitbox>(zombie);
+    assert_eq!(hitbox, Some(&Hitbox(Vec2::new(60., 75.))));
+    let scale = app.world().get::<Transform>(zombie).unwrap().scale;
+    assert_eq!(scale, Vec3::splat(1.5));
+
+    let health = app.world().get::<Health>(zombie);
+    assert_eq!(health, Some(&Health::new(10)));
+}
+
+#[test]
+fn bodybuilder_dies_with_a_deeper_voice() {
+    // Slower is deeper. Every cry is a little different, so listen to many.
+    let death_speeds = |kind| -> Vec<f32> {
+        let mut app = started_game();
+        for _ in 0..30 {
+            kill_a(&mut app, kind);
+        }
+        let death_sound = app
+            .world()
+            .resource::<GameAssets>()
+            .zombie_death_sound
+            .clone();
+        let world = app.world_mut();
+        let mut cries = world.query::<(&AudioPlayer, &PlaybackSettings)>();
+        cries
+            .iter(world)
+            .filter(|(player, _)| player.0 == death_sound)
+            .map(|(_, settings)| settings.speed)
+            .collect()
+    };
+
+    let deepest_classic = death_speeds(EnnemyKind::Walker)
+        .into_iter()
+        .reduce(f32::min);
+    let highest_bodybuilder = death_speeds(EnnemyKind::Bodybuilder)
+        .into_iter()
+        .reduce(f32::max);
+    assert!(highest_bodybuilder.unwrap() < 0.85 * deepest_classic.unwrap());
 }
 
 #[test]
@@ -447,7 +504,7 @@ fn killed_zombie_falls_then_disappears() {
 fn only_the_player_cries_when_surviving_a_hit() {
     let mut app = started_game();
     let player = player(&mut app);
-    let zombie = app.world_mut().spawn(Faction::Ennemy).id();
+    let zombie = spawn_target(&mut app, Vec2::ZERO);
     let mut cries_after_hit = |target: Entity| {
         app.world_mut().write_message(Hit {
             target,

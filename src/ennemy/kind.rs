@@ -16,10 +16,17 @@ pub enum EnnemyKind {
     Gunner,
     /// Follows the player as fast as they run, and bites
     Runner,
+    /// Large and hard to kill. Follows the player very slowly, and bites
+    Bodybuilder,
 }
 
 impl EnnemyKind {
-    const ALL: [EnnemyKind; 3] = [EnnemyKind::Walker, EnnemyKind::Gunner, EnnemyKind::Runner];
+    const ALL: [EnnemyKind; 4] = [
+        EnnemyKind::Walker,
+        EnnemyKind::Gunner,
+        EnnemyKind::Runner,
+        EnnemyKind::Bodybuilder,
+    ];
 
     /// Any kind that appears at a difficulty level
     pub(super) fn random(rng: &mut impl Rng, difficulty_level: u32) -> Self {
@@ -43,6 +50,8 @@ impl EnnemyKind {
             EnnemyKind::Walker => [0.65, 0.80, 0.69, 0.72, 1.20, 1.80],
             EnnemyKind::Gunner => [0.00, 0.00, 0.26, 0.27, 0.45, 1.35],
             EnnemyKind::Runner => [0.00, 0.00, 0.00, 0.09, 0.15, 0.45],
+            // One for 20 walkers
+            EnnemyKind::Bodybuilder => [0.000, 0.040, 0.035, 0.036, 0.060, 0.090],
         };
 
         rates[difficulty_level as usize]
@@ -53,6 +62,22 @@ impl EnnemyKind {
             EnnemyKind::Walker => PLAYER_SPEED * 0.5,
             EnnemyKind::Gunner => PLAYER_SPEED * 0.3,
             EnnemyKind::Runner => PLAYER_SPEED,
+            EnnemyKind::Bodybuilder => PLAYER_SPEED * 0.3,
+        }
+    }
+
+    pub(super) fn health(self) -> u32 {
+        match self {
+            EnnemyKind::Walker | EnnemyKind::Gunner | EnnemyKind::Runner => 3,
+            EnnemyKind::Bodybuilder => 10,
+        }
+    }
+
+    /// How many times larger than a zombie of normal size
+    pub(super) fn size(self) -> f32 {
+        match self {
+            EnnemyKind::Walker | EnnemyKind::Gunner | EnnemyKind::Runner => 1.0,
+            EnnemyKind::Bodybuilder => 1.5,
         }
     }
 
@@ -61,6 +86,7 @@ impl EnnemyKind {
             EnnemyKind::Walker => CharacterModel::Zombie,
             EnnemyKind::Gunner => CharacterModel::ArmedZombie,
             EnnemyKind::Runner => CharacterModel::YellowZombie,
+            EnnemyKind::Bodybuilder => CharacterModel::Bodybuilder,
         }
     }
 }
@@ -73,7 +99,7 @@ mod tests {
     /// Every kind met at a difficulty level
     fn kinds_at(difficulty_level: u32) -> Vec<EnnemyKind> {
         let mut rng = rand::thread_rng();
-        let drawn: Vec<EnnemyKind> = (0..500)
+        let drawn: Vec<EnnemyKind> = (0..2000)
             .map(|_| EnnemyKind::random(&mut rng, difficulty_level))
             .collect();
 
@@ -85,13 +111,14 @@ mod tests {
 
     #[test]
     fn new_kinds_appear_as_the_difficulty_rises() {
-        use EnnemyKind::{Gunner, Runner, Walker};
+        use EnnemyKind::{Bodybuilder, Gunner, Runner, Walker};
+        let all = [Walker, Gunner, Runner, Bodybuilder];
 
         assert_eq!(kinds_at(0), [Walker]);
-        assert_eq!(kinds_at(HARD_LEVEL - 1), [Walker]);
-        assert_eq!(kinds_at(HARD_LEVEL), [Walker, Gunner]);
-        assert_eq!(kinds_at(EXTREME_LEVEL), [Walker, Gunner, Runner]);
-        assert_eq!(kinds_at(MAX_DIFFICULTY_LEVEL), [Walker, Gunner, Runner]);
+        assert_eq!(kinds_at(HARD_LEVEL - 1), [Walker, Bodybuilder]);
+        assert_eq!(kinds_at(HARD_LEVEL), [Walker, Gunner, Bodybuilder]);
+        assert_eq!(kinds_at(EXTREME_LEVEL), all);
+        assert_eq!(kinds_at(MAX_DIFFICULTY_LEVEL), all);
     }
 
     #[test]
@@ -109,5 +136,16 @@ mod tests {
         assert_eq!(EnnemyKind::Walker.speed(), PLAYER_SPEED * 0.5);
         assert_eq!(EnnemyKind::Gunner.speed(), PLAYER_SPEED * 0.3);
         assert_eq!(EnnemyKind::Runner.speed(), PLAYER_SPEED);
+        assert_eq!(EnnemyKind::Bodybuilder.speed(), PLAYER_SPEED * 0.3);
+    }
+
+    #[test]
+    fn one_bodybuilder_appears_for_about_20_walkers() {
+        for level in 1..=MAX_DIFFICULTY_LEVEL {
+            let walkers_per_bodybuilder = EnnemyKind::Walker.spawns_per_second(level)
+                / EnnemyKind::Bodybuilder.spawns_per_second(level);
+
+            assert!((walkers_per_bodybuilder - 20.).abs() < 0.5);
+        }
     }
 }

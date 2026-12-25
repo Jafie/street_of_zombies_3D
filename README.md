@@ -15,14 +15,25 @@ engine.
 
 | Key | Action |
 | --- | --- |
-| Arrow keys | Move |
-| Space | Fire (hold), reload (release) |
+| ZQSD on an AZERTY keyboard, WASD on a QWERTY one | Move |
+| Mouse | Aim: the player always looks at the red dot |
+| Left click | Fire (hold), reload (release) |
+| Space | Start the game |
 | R | Restart after game over |
 | M, or click on the icon | Sound on / off |
 | Drag the bar in the bottom right corner | Volume |
 
-Zombies climb out of the ground and shoot. The difficulty rises every 30 seconds, and the music with
-it.
+Zombies climb out of the ground and hunt you. The difficulty rises every minute, and the music with
+it. New kinds of zombies then join the first one:
+
+| Zombie | Appears from | Behavior |
+| --- | --- | --- |
+| Green | EASY | Follows you at half your speed, and bites |
+| Large purple bodybuilder, rare | NORMAL | Follows you at 0.3 times your speed, and bites. Has 10 lives instead of 3, and a deeper voice |
+| Dark green with a gun | HARD | Follows you at 0.3 times your speed, and shoots at you |
+| Yellow | EXTREME | Follows you as fast as you run, and bites |
+
+A bite costs one life, then nothing can bite you for a second.
 
 Step on the weapons floating over the ground to pick them up. A new one replaces the one you have.
 

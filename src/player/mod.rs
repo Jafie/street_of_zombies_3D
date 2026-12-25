@@ -53,7 +53,7 @@ fn spawn_player_system(mut commands: Commands, models: Res<ModelAssets>) {
             Faction::Player,
             Weapon::new(PLAYER_WEAPON),
             BonusSlot::default(),
-            WalkAnimation::new(PLAYER_START_POSITION),
+            WalkAnimation::new(PLAYER_START_POSITION, 1.0),
             despawn_on_restart(),
         ))
         .with_children(|player| models.spawn_character(player, CharacterModel::Player));

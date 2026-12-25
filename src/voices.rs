@@ -53,11 +53,17 @@ impl Cry {
     }
 }
 
+/// How fast a character `size` times larger than normal cries. As with real throats, a larger one
+/// has a deeper voice: played slower, a cry is lower and longer.
+fn voice_speed(size: f32) -> f32 {
+    1. / size
+}
+
 /// Play the cries for the hits of this frame, unless the sound is off
 fn cry_on_hit_system(
     mut commands: Commands,
     mut hits: MessageReader<Hit>,
-    factions: Query<&Faction>,
+    targets: Query<(&Faction, &Transform)>,
     assets: Res<GameAssets>,
     sound: Res<SoundSwitch>,
 ) {
@@ -69,12 +75,12 @@ fn cry_on_hit_system(
     let mut rng = rand::thread_rng();
 
     for hit in hits.read() {
-        let cry = factions
-            .get(hit.target)
-            .ok()
-            .and_then(|faction| Cry::for_hit(*faction, hit.is_fatal));
-        if let Some(cry) = cry {
-            let speed = rng.gen_range(1. - SPEED_VARIATION..=1. + SPEED_VARIATION);
+        let Ok((faction, transform)) = targets.get(hit.target) else {
+            continue;
+        };
+        if let Some(cry) = Cry::for_hit(*faction, hit.is_fatal) {
+            let variation = rng.gen_range(1. - SPEED_VARIATION..=1. + SPEED_VARIATION);
+            let speed = voice_speed(transform.scale.y) * variation;
             // Not attached to the target: the cry goes on when the target disappears
             commands.spawn((
                 cry,

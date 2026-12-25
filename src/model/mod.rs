@@ -27,6 +27,7 @@ pub struct ModelAssets {
     zombie: character::ZombieMaterials,
     yellow_zombie: character::ZombieMaterials,
     armed_zombie: character::ArmedZombieMaterials,
+    bodybuilder: character::BodybuilderMaterials,
     gun: Handle<StandardMaterial>,
     /// Replaces the materials of a zombie while it flashes
     pub red_flash: Handle<StandardMaterial>,
@@ -52,6 +53,7 @@ impl FromWorld for ModelAssets {
             zombie: character::ZombieMaterials::green(&mut materials),
             yellow_zombie: character::ZombieMaterials::yellow(&mut materials),
             armed_zombie: character::ArmedZombieMaterials::new(&mut materials),
+            bodybuilder: character::BodybuilderMaterials::new(&mut materials),
             gun: materials.add(matte(Color::srgb(0.10, 0.10, 0.12))),
             red_flash: materials.add(glowing(LinearRgba::rgb(3.0, 0.15, 0.1))),
             white_flash: materials.add(glowing(LinearRgba::rgb(3.0, 3.0, 3.0))),

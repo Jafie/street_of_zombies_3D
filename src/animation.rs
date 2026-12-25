@@ -10,7 +10,7 @@ use crate::game::GameSet;
 use crate::math::{facing_rotation, world_to_ground};
 use crate::physics::Movement;
 
-/// Distance walked during a full cycle: one step of each leg
+/// Distance walked during a full cycle, one step of each leg, by a character of normal size
 const STRIDE_LENGTH: f32 = 95.0;
 /// How fast the limbs start swinging, and come back to rest
 const SWING_DECAY_RATE: f32 = 14.0;
@@ -40,15 +40,19 @@ pub struct WalkAnimation {
     phase: f32,
     /// From 0 when standing still to 1 when walking
     strength: f32,
+    /// Distance walked during a full cycle
+    stride_length: f32,
 }
 
 impl WalkAnimation {
-    /// A new animation, for a character spawned at `position`
-    pub fn new(position: Vec2) -> Self {
+    /// A new animation, for a character spawned at `position`. One twice as large, of `size` 2, has
+    /// legs twice as long.
+    pub fn new(position: Vec2, size: f32) -> Self {
         WalkAnimation {
             last_position: position,
             phase: 0.,
             strength: 0.,
+            stride_length: STRIDE_LENGTH * size,
         }
     }
 
@@ -57,7 +61,7 @@ impl WalkAnimation {
     fn advance(&mut self, position: Vec2, delta_secs: f32) {
         let distance = position.distance(self.last_position);
         self.last_position = position;
-        self.phase = (self.phase + distance / STRIDE_LENGTH * TAU) % TAU;
+        self.phase = (self.phase + distance / self.stride_length * TAU) % TAU;
 
         let target_strength: f32 = if distance > 0. { 1. } else { 0. };
         self.strength
@@ -171,7 +175,7 @@ mod tests {
 
     #[test]
     fn limbs_swing_while_walking() {
-        let mut animation = WalkAnimation::new(Vec2::ZERO);
+        let mut animation = WalkAnimation::new(Vec2::ZERO, 1.);
         animation.advance(Vec2::new(STRIDE_LENGTH / 4., 0.), 10.);
 
         // A quarter of the cycle: the limbs are at the end of their swing
@@ -181,7 +185,7 @@ mod tests {
     #[test]
     fn limbs_come_back_to_rest_when_standing() {
         let position = Vec2::new(STRIDE_LENGTH / 4., 0.);
-        let mut animation = WalkAnimation::new(Vec2::ZERO);
+        let mut animation = WalkAnimation::new(Vec2::ZERO, 1.);
         animation.advance(position, 10.);
         animation.advance(position, 10.);
 
@@ -190,13 +194,23 @@ mod tests {
 
     #[test]
     fn walk_cycle_depends_on_distance_not_on_time() {
-        let mut slow = WalkAnimation::new(Vec2::ZERO);
-        let mut fast = WalkAnimation::new(Vec2::ZERO);
+        let mut slow = WalkAnimation::new(Vec2::ZERO, 1.);
+        let mut fast = WalkAnimation::new(Vec2::ZERO, 1.);
         slow.advance(Vec2::new(5., 0.), 0.1);
         slow.advance(Vec2::new(10., 0.), 0.1);
         fast.advance(Vec2::new(10., 0.), 0.1);
 
         assert!((slow.phase - fast.phase).abs() < 1e-5);
+    }
+
+    #[test]
+    fn large_character_takes_longer_steps() {
+        let mut normal = WalkAnimation::new(Vec2::ZERO, 1.);
+        let mut large = WalkAnimation::new(Vec2::ZERO, 1.5);
+        normal.advance(Vec2::new(10., 0.), 0.1);
+        large.advance(Vec2::new(15., 0.), 0.1);
+
+        assert!((normal.phase - large.phase).abs() < 1e-5);
     }
 
     #[test]

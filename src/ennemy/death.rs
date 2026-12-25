@@ -24,7 +24,7 @@ const FADE_DURATION_SECS: f32 = 0.6;
 const KNOCKBACK_DISTANCE: f32 = 50.0;
 /// How high the feet leave the ground during the fall
 const HOP_HEIGHT: f32 = 14.0;
-/// Half the thickness of the model: keeps it on the ground, not in it, once it lies down
+/// Half the thickness of a model of normal size: keeps it on the ground, not in it, once it lies down
 const LYING_HEIGHT: f32 = 7.0;
 
 pub(super) fn plugin(app: &mut App) {
@@ -82,10 +82,12 @@ impl Corpse {
         let lying_rotation =
             Quat::from_axis_angle(tipping_axis, FRAC_PI_2) * facing_rotation(facing);
 
+        let lying_height = LYING_HEIGHT * standing.scale.y;
+
         Corpse {
             elapsed_secs: 0.,
             standing,
-            lying: Transform::from_translation(ground_to_world(position, LYING_HEIGHT))
+            lying: Transform::from_translation(ground_to_world(position, lying_height))
                 .with_rotation(lying_rotation),
         }
     }
@@ -105,6 +107,7 @@ impl Corpse {
 
         Transform::from_translation(translation)
             .with_rotation(self.standing.rotation.slerp(self.lying.rotation, tilt))
+            .with_scale(self.standing.scale)
     }
 
     /// From 1 to 0 while it fades out
@@ -255,6 +258,17 @@ mod tests {
             // The head is further along the hit than the feet
             assert!(transform.up().dot(Vec3::X) > 0.999);
         }
+    }
+
+    #[test]
+    fn corpse_keeps_its_size() {
+        let standing = Transform::from_scale(Vec3::splat(1.5));
+        let mut corpse = Corpse::new(standing, Vec2::X);
+
+        assert_eq!(corpse.transform().scale, standing.scale);
+        corpse.elapsed_secs = FALL_DURATION_SECS;
+        assert_eq!(corpse.transform().scale, standing.scale);
+        assert!((corpse.transform().translation.y - LYING_HEIGHT * 1.5).abs() < 1e-3);
     }
 
     #[test]

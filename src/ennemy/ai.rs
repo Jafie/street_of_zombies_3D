@@ -10,7 +10,8 @@ use crate::model::ModelAssets;
 use crate::physics::Movement;
 use crate::player::Player;
 
-/// Distance from the player at which an ennemy stops: close enough to touch them from every side
+/// Distance from the player at which an ennemy of normal size stops: close enough to touch them from
+/// every side
 const CHASE_STOP_DISTANCE: f32 = 25.0;
 /// Time between two reloads of an ennemy weapon, in seconds
 const RELOAD_COOLDOWN_SECS: f32 = 2.5;
@@ -80,7 +81,7 @@ fn chase_system(
         if let Some(direction) = to_player.try_normalize() {
             movement.start_moving(direction);
         }
-        if !is_out || to_player.length() <= CHASE_STOP_DISTANCE {
+        if !is_out || to_player.length() <= CHASE_STOP_DISTANCE * transform.scale.x {
             movement.stop();
         }
     }
