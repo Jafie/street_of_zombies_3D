@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 use bevy::time::TimeUpdateStrategy;
 
-use super::{gameplay_plugin, GameAssets, GameState};
+use super::{clamp_to_arena, gameplay_plugin, GameAssets, GameState};
 use crate::bonus::{BonusKind, BonusSlot};
 use crate::combat::{Aim, Boomerang, Faction, Health, Hit, Projectile, Weapon, WeaponStats};
 use crate::ennemy::{spawn_ennemy, Ennemy, EnnemyKind};
@@ -443,6 +443,59 @@ fn one_rocket_kills_a_group_and_spares_the_player() {
     assert_eq!(app.world().get::<Health>(distant), Some(&Health::new(3)));
     assert_eq!(app.world().get::<Health>(player), Some(&Health::new(5)));
     assert!(is_shown(&mut app, "BAZOOKA  x2"));
+}
+
+#[test]
+fn rocket_explodes_on_the_border() {
+    let mut app = started_game();
+    let player = player(&mut app);
+    let border = clamp_to_arena(Vec2::new(5000., 0.));
+    // Next to the border, but out of the line of fire
+    let target = spawn_target(&mut app, border + Vec2::new(-30., 90.));
+    let start = ground_to_world(border - Vec2::new(200., 0.), 0.);
+    let world = app.world_mut();
+    world.get_mut::<Transform>(player).unwrap().translation = start;
+    world.get_mut::<Aim>(player).unwrap().0 = Vec2::X;
+    give_bonus(&mut app, BonusKind::Bazooka);
+
+    fire_once(&mut app);
+    assert!(app.world().get_entity(target).is_ok());
+    run(&mut app, FRAMES_PER_SECOND);
+
+    assert!(app.world().get_entity(target).is_err());
+}
+
+#[test]
+fn rocket_explodes_at_the_end_of_its_range() {
+    let mut app = started_game();
+    let player = player(&mut app);
+    let start = clamp_to_arena(Vec2::new(-5000., 0.));
+    // Far from the border, and out of the line of fire
+    let end = start + Vec2::new(WeaponStats::BAZOOKA.range, 0.);
+    let target = spawn_target(&mut app, end + Vec2::new(0., 90.));
+    let world = app.world_mut();
+    world.get_mut::<Transform>(player).unwrap().translation = ground_to_world(start, 0.);
+    world.get_mut::<Aim>(player).unwrap().0 = Vec2::X;
+    // A zombie appearing in the line of fire would stop the rocket
+    let remove_zombies = |app: &mut App| {
+        let world = app.world_mut();
+        let zombies: Vec<Entity> = world
+            .query_filtered::<Entity, With<Ennemy>>()
+            .iter(world)
+            .collect();
+        for zombie in zombies {
+            world.despawn(zombie);
+        }
+    };
+    give_bonus(&mut app, BonusKind::Bazooka);
+
+    fire_once(&mut app);
+    for _ in 0..2 * FRAMES_PER_SECOND {
+        run(&mut app, 1);
+        remove_zombies(&mut app);
+    }
+
+    assert!(app.world().get_entity(target).is_err());
 }
 
 #[test]

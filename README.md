@@ -38,8 +38,8 @@ A bite costs one life, then nothing can bite you for a second.
 Step on the weapons floating over the ground to pick them up. A new one replaces the one you have.
 
 - The golden **machine gun** lasts 10 seconds.
-- The blue **bazooka** has 3 rockets, and cannot be reloaded. A rocket that hits a zombie explodes, and
-  hurts all the zombies around, but not you.
+- The blue **bazooka** has 3 rockets, and cannot be reloaded. A rocket always explodes: on a zombie,
+  on the border or at the end of its range. It hurts all the zombies around, but not you.
 - The orange **shotgun** has 10 shots. Each fires 5 bullets at once, in different directions, half as
   often as the normal gun.
 - The green **boomerang** can be thrown 4 times. It flies to the nearest zombie by itself, then bounces

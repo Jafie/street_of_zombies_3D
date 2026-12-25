@@ -32,7 +32,7 @@ pub fn plugin(app: &mut App) {
 pub struct Projectile {
     origin: Vec2,
     range: f32,
-    /// The explosion it sets off when it hits, if any
+    /// The explosion it sets off at the end of its flight, whether it hits something or not, if any
     blast: Option<Blast>,
 }
 
@@ -129,15 +129,21 @@ fn spawn_projectile(
         });
 }
 
-/// Despawn the projectiles past their range or leaving the play area
+/// Despawn the projectiles past their range or leaving the play area. Rockets explode there.
 fn despawn_spent_projectiles_system(
     mut commands: Commands,
-    query: Query<(Entity, &Projectile, &Movement, &Transform)>,
+    query: Query<(Entity, &Projectile, &Movement, &Transform, &Faction)>,
 ) {
-    for (entity, projectile, movement, transform) in query.iter() {
-        if projectile.is_spent(world_to_ground(transform.translation), movement.direction()) {
-            commands.entity(entity).despawn();
+    for (entity, projectile, movement, transform, faction) in query.iter() {
+        let position = world_to_ground(transform.translation);
+        if !projectile.is_spent(position, movement.direction()) {
+            continue;
         }
+
+        if let Some(blast) = projectile.blast {
+            spawn_explosion(&mut commands, blast, *faction, position);
+        }
+        commands.entity(entity).despawn();
     }
 }
 
