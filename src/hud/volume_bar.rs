@@ -7,8 +7,8 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::ui::UiGlobalTransform;
 
 use super::{
-    ACCENT_COLOR, SOUND_CONTROL_BACKGROUND_COLOR, SOUND_CONTROL_HEIGHT, SOUND_CONTROL_MARGIN,
-    SOUND_CONTROL_Z_INDEX, SOUND_OFF_COLOR, SOUND_ON_COLOR,
+    keep_press_from_game, ACCENT_COLOR, SOUND_CONTROL_BACKGROUND_COLOR, SOUND_CONTROL_HEIGHT,
+    SOUND_CONTROL_MARGIN, SOUND_CONTROL_Z_INDEX, SOUND_OFF_COLOR, SOUND_ON_COLOR,
 };
 use crate::game::GameSet;
 use crate::soundtrack::SoundSwitch;
@@ -72,6 +72,7 @@ fn spawn_volume_bar_system(mut commands: Commands, mut images: ResMut<Assets<Ima
             BorderColor::all(ACCENT_COLOR),
             SOUND_CONTROL_Z_INDEX,
         ))
+        .observe(keep_press_from_game)
         .with_children(|panel| {
             panel.spawn((
                 SpeakerIcon,

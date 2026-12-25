@@ -1,4 +1,4 @@
-//! The cries of the characters when they are hit.
+//! The cries of the player when they are hit, and of the zombies when they die.
 
 use bevy::audio::Volume;
 use bevy::prelude::*;
@@ -29,8 +29,6 @@ pub fn plugin(app: &mut App) {
 /// What a character cries. Also marks the entity playing it.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 enum Cry {
-    /// "Uh"
-    ZombieHit,
     /// "Urrg"
     ZombieDeath,
     /// "Ah!"
@@ -38,24 +36,24 @@ enum Cry {
 }
 
 impl Cry {
-    fn for_hit(target: Faction, is_fatal: bool) -> Self {
+    /// `None` for a zombie that survives: it takes the hit in silence
+    fn for_hit(target: Faction, is_fatal: bool) -> Option<Self> {
         match (target, is_fatal) {
-            (Faction::Player, _) => Cry::PlayerHit,
-            (Faction::Ennemy, false) => Cry::ZombieHit,
-            (Faction::Ennemy, true) => Cry::ZombieDeath,
+            (Faction::Player, _) => Some(Cry::PlayerHit),
+            (Faction::Ennemy, false) => None,
+            (Faction::Ennemy, true) => Some(Cry::ZombieDeath),
         }
     }
 
     fn sound(self, assets: &GameAssets) -> &Handle<AudioSource> {
         match self {
-            Cry::ZombieHit => &assets.zombie_hit_sound,
             Cry::ZombieDeath => &assets.zombie_death_sound,
             Cry::PlayerHit => &assets.player_hit_sound,
         }
     }
 }
 
-/// Make every entity hit this frame cry, unless the sound is off
+/// Play the cries for the hits of this frame, unless the sound is off
 fn cry_on_hit_system(
     mut commands: Commands,
     mut hits: MessageReader<Hit>,
@@ -71,8 +69,11 @@ fn cry_on_hit_system(
     let mut rng = rand::thread_rng();
 
     for hit in hits.read() {
-        if let Ok(faction) = factions.get(hit.target) {
-            let cry = Cry::for_hit(*faction, hit.is_fatal);
+        let cry = factions
+            .get(hit.target)
+            .ok()
+            .and_then(|faction| Cry::for_hit(*faction, hit.is_fatal));
+        if let Some(cry) = cry {
             let speed = rng.gen_range(1. - SPEED_VARIATION..=1. + SPEED_VARIATION);
             // Not attached to the target: the cry goes on when the target disappears
             commands.spawn((
@@ -104,14 +105,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn zombie_cry_depends_on_the_hit_being_fatal() {
-        assert_eq!(Cry::for_hit(Faction::Ennemy, false), Cry::ZombieHit);
-        assert_eq!(Cry::for_hit(Faction::Ennemy, true), Cry::ZombieDeath);
+    fn zombie_only_cries_when_it_dies() {
+        assert_eq!(Cry::for_hit(Faction::Ennemy, false), None);
+        assert_eq!(Cry::for_hit(Faction::Ennemy, true), Some(Cry::ZombieDeath));
     }
 
     #[test]
     fn player_always_cries_the_same_way() {
-        assert_eq!(Cry::for_hit(Faction::Player, false), Cry::PlayerHit);
-        assert_eq!(Cry::for_hit(Faction::Player, true), Cry::PlayerHit);
+        assert_eq!(Cry::for_hit(Faction::Player, false), Some(Cry::PlayerHit));
+        assert_eq!(Cry::for_hit(Faction::Player, true), Some(Cry::PlayerHit));
     }
 }

@@ -107,7 +107,7 @@ fn grow_explosions_system(
 }
 
 /// Each explosion damages, once, every living target of the other side it has grown up to
-fn explosion_hit_system(
+pub(super) fn explosion_hit_system(
     mut explosions: Query<(&mut Explosion, &Transform, &Faction)>,
     mut targets: Query<(Entity, &Transform, &Hitbox, &Faction, &mut Health)>,
     mut hits: MessageWriter<Hit>,

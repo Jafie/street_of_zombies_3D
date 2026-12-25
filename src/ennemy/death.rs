@@ -9,7 +9,7 @@ use bevy::prelude::*;
 
 use super::{ai, Ennemy};
 use crate::animation::WalkAnimation;
-use crate::combat::{Faction, Health, Hit, Weapon};
+use crate::combat::{ContactDamage, Faction, Health, Hit, Weapon};
 use crate::game::{clamp_to_arena, GameSet};
 use crate::math::{facing_rotation, ground_to_world, world_to_ground};
 use crate::model::{FlashingPart, ModelAssets};
@@ -49,8 +49,9 @@ type Life = (
     Health,
     Faction,
     PointValue,
+    ContactDamage,
+    ai::Chase,
     Weapon,
-    ai::Wander,
     ai::ReloadCooldown,
     WalkAnimation,
 );

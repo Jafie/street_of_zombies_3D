@@ -3,9 +3,9 @@
 mod difficulty;
 mod score;
 
-pub use difficulty::Difficulty;
+pub use difficulty::{Difficulty, DIFFICULTY_LEVELS};
 #[cfg(test)]
-pub use difficulty::MAX_DIFFICULTY_LEVEL;
+pub use difficulty::{EXTREME_LEVEL, HARD_LEVEL, MAX_DIFFICULTY_LEVEL};
 pub use score::{PointValue, Score};
 
 use bevy::prelude::*;

@@ -33,10 +33,7 @@ pub fn despawn_on_restart() -> DespawnOnExit<GameState> {
     DespawnOnExit(GameState::GameOver)
 }
 
-/// Start the first game when space is pressed on the title screen.
-///
-/// Holding space into the game fires nothing: the player's weapon starts empty and only reloads
-/// once space is released.
+/// Start the first game when space is pressed on the title screen
 fn start_on_space_system(
     keyboard_input: Res<ButtonInput<KeyCode>>,
     mut next_state: ResMut<NextState<GameState>>,

@@ -5,8 +5,9 @@ use bevy::input::keyboard::Key;
 use bevy::prelude::*;
 
 use super::{
-    text_font, volume_bar, ACCENT_COLOR, SOUND_CONTROL_BACKGROUND_COLOR, SOUND_CONTROL_HEIGHT,
-    SOUND_CONTROL_MARGIN, SOUND_CONTROL_Z_INDEX, SOUND_OFF_COLOR, SOUND_ON_COLOR,
+    keep_press_from_game, text_font, volume_bar, ACCENT_COLOR, SOUND_CONTROL_BACKGROUND_COLOR,
+    SOUND_CONTROL_HEIGHT, SOUND_CONTROL_MARGIN, SOUND_CONTROL_Z_INDEX, SOUND_OFF_COLOR,
+    SOUND_ON_COLOR,
 };
 use crate::game::{GameAssets, GameSet};
 use crate::soundtrack::SoundSwitch;
@@ -71,8 +72,9 @@ fn spawn_music_button_system(mut commands: Commands, assets: Res<GameAssets>) {
             BorderColor::all(ACCENT_COLOR),
             SOUND_CONTROL_Z_INDEX,
         ))
-        // Not a `Button` widget: once focused, it would also react to space, the fire key
+        // Not a `Button` widget: once focused, it would also react to space, which starts the game
         .observe(toggle_music_on_click)
+        .observe(keep_press_from_game)
         .with_children(|button| {
             button
                 .spawn(Node {

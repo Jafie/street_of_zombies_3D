@@ -9,14 +9,14 @@ use bevy::prelude::*;
 /// the next one starts: an entity despawned in `Behavior` is already gone in `Collision`.
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum GameSet {
-    /// Read the keyboard: player movement, fire and restart
+    /// Read the keyboard and the mouse: player movement, aim, fire and restart
     Input,
     /// Move every entity that has a `Movement`
     Movement,
-    /// React to the new positions and to the elapsed time: ennemies turn back and attack,
+    /// React to the new positions and to the elapsed time: ennemies chase and attack,
     /// projectiles and bonus drops expire, active bonuses and difficulty progress
     Behavior,
-    /// Detect contacts: projectile hits and bonus pick-ups
+    /// Detect contacts: projectile hits, explosions, bites and bonus pick-ups
     Collision,
     /// Apply the consequences of the contacts: score, hit flash, cries, falling zombies and
     /// game over

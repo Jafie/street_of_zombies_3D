@@ -11,7 +11,7 @@ use crate::physics::{Hitbox, Movement};
 
 const PROJECTILE_HITBOX: Hitbox = Hitbox(Vec2::new(10., 10.));
 /// Height of the guns of the characters. Projectiles fly flat, so it is only visual.
-const PROJECTILE_HEIGHT: f32 = 45.0;
+pub const PROJECTILE_HEIGHT: f32 = 45.0;
 /// Health points removed by a projectile that does not explode
 const PROJECTILE_DAMAGE: u32 = 1;
 

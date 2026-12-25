@@ -3,22 +3,16 @@
 use bevy::prelude::*;
 use rand::Rng;
 
-use crate::ennemy::{spawn_ennemy, Ennemy};
+use crate::ennemy::{spawn_ennemy, Ennemy, EnnemyKind};
 use crate::game::{random_position_in_arena, GameSet, GameState};
+use crate::math::world_to_ground;
 use crate::model::ModelAssets;
+use crate::player::Player;
 use crate::progression::Difficulty;
 
 const MAXIMUM_NUMBER_OF_ENNEMIES: usize = 40;
-// The original 2D game rolls a die at every frame. These are its odds, for a game running at
-// `REFERENCE_FRAME_RATE`: they are turned into a chance per second, so the horde does not grow
-// faster on a faster screen.
-const REFERENCE_FRAME_RATE: f32 = 60.0;
-/// Number of faces of the die at the lowest difficulty
-const SPAWN_ROLL_RANGE: u32 = 1100;
-/// How much each difficulty level lowers the number of faces
-const SPAWN_ROLL_RANGE_REDUCTION_PER_LEVEL: u32 = 200;
-/// Number of faces that spawn an ennemy
-const SPAWNING_ROLLS: f32 = 3.0;
+/// No ennemy appears closer to the player, who would be bitten without seeing it come
+const MINIMUM_DISTANCE_FROM_PLAYER: f32 = 200.0;
 
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(
@@ -31,28 +25,32 @@ pub(super) fn plugin(app: &mut App) {
     );
 }
 
-/// Average number of ennemies spawned per second at a difficulty level
-fn spawn_chance_per_second(difficulty_level: u32) -> f32 {
-    let roll_range = SPAWN_ROLL_RANGE
-        .saturating_sub(SPAWN_ROLL_RANGE_REDUCTION_PER_LEVEL * difficulty_level)
-        .max(1);
-
-    SPAWNING_ROLLS / roll_range as f32 * REFERENCE_FRAME_RATE
-}
-
 /// True when a new ennemy shall spawn this frame
 ///
 /// # Arguments
 ///
 /// * `roll` - A random number in the range [0, 1)
+/// * `delta_secs` - The time elapsed since the last frame, so the horde does not grow faster on a
+///   faster screen
 fn is_spawn_triggered(
     roll: f32,
     delta_secs: f32,
-    difficulty_level: u32,
+    spawns_per_second: f32,
     ennemies_on_map: usize,
 ) -> bool {
-    ennemies_on_map < MAXIMUM_NUMBER_OF_ENNEMIES
-        && roll < spawn_chance_per_second(difficulty_level) * delta_secs
+    ennemies_on_map < MAXIMUM_NUMBER_OF_ENNEMIES && roll < spawns_per_second * delta_secs
+}
+
+/// A random position inside the play area, away from the player if there is one
+fn random_spawn_position(player_position: Option<Vec2>) -> Vec2 {
+    loop {
+        let position = random_position_in_arena();
+        let is_too_close = player_position
+            .is_some_and(|player| player.distance(position) < MINIMUM_DISTANCE_FROM_PLAYER);
+        if !is_too_close {
+            return position;
+        }
+    }
 }
 
 fn ennemy_spawn_system(
@@ -61,20 +59,26 @@ fn ennemy_spawn_system(
     time: Res<Time>,
     difficulty: Res<Difficulty>,
     ennemies: Query<(), With<Ennemy>>,
+    player: Query<&Transform, With<Player>>,
 ) {
     let mut rng = rand::thread_rng();
 
     if is_spawn_triggered(
         rng.gen::<f32>(),
         time.delta_secs(),
-        difficulty.level(),
+        EnnemyKind::total_spawns_per_second(difficulty.level()),
         ennemies.iter().count(),
     ) {
         let direction = Vec2::new(rng.gen_range(-1.0..1.0), rng.gen_range(-1.0..1.0));
+        let player_position = player
+            .single()
+            .ok()
+            .map(|transform| world_to_ground(transform.translation));
         spawn_ennemy(
             &mut commands,
             &models,
-            random_position_in_arena(),
+            EnnemyKind::random(&mut rng, difficulty.level()),
+            random_spawn_position(player_position),
             direction,
         );
     }
@@ -84,29 +88,26 @@ fn ennemy_spawn_system(
 mod tests {
     use super::*;
 
-    const FRAME_SECS: f32 = 1.0 / REFERENCE_FRAME_RATE;
+    const FRAME_SECS: f32 = 1.0 / 60.0;
 
     #[test]
-    fn spawn_chance_grows_with_difficulty() {
-        // 3 rolls out of 1100, 900 and 100, 60 times per second
-        assert!((spawn_chance_per_second(0) - 0.1636).abs() < 1e-3);
-        assert!((spawn_chance_per_second(1) - 0.2).abs() < 1e-3);
-        assert!((spawn_chance_per_second(5) - 1.8).abs() < 1e-3);
-    }
-
-    #[test]
-    fn spawn_chance_is_finite_past_the_last_level() {
-        assert!(spawn_chance_per_second(100).is_finite());
+    fn ennemies_appear_away_from_the_player() {
+        for player in [Vec2::ZERO, Vec2::new(-500., 300.)] {
+            for _ in 0..200 {
+                let position = random_spawn_position(Some(player));
+                assert!(position.distance(player) >= MINIMUM_DISTANCE_FROM_PLAYER);
+            }
+        }
     }
 
     #[test]
     fn low_roll_spawns_ennemy() {
-        assert!(is_spawn_triggered(0.0, FRAME_SECS, 0, 0));
+        assert!(is_spawn_triggered(0.0, FRAME_SECS, 1.0, 0));
     }
 
     #[test]
     fn high_roll_does_not_spawn_ennemy() {
-        assert!(!is_spawn_triggered(0.5, FRAME_SECS, 0, 0));
+        assert!(!is_spawn_triggered(0.5, FRAME_SECS, 1.0, 0));
     }
 
     #[test]
@@ -114,7 +115,7 @@ mod tests {
         assert!(!is_spawn_triggered(
             0.0,
             FRAME_SECS,
-            0,
+            1.0,
             MAXIMUM_NUMBER_OF_ENNEMIES
         ));
     }

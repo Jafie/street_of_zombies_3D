@@ -1,50 +1,42 @@
-//! Ennemy behavior: wander around the spawn position and shoot all the time.
+//! Ennemy behaviors: chase the player, and shoot at them.
 
 use bevy::prelude::*;
 
+use crate::animation::RISE_DURATION_SECS;
 use crate::combat::{fire_weapon, Faction, Weapon};
-use crate::game::{is_outside_arena, GameSet};
+use crate::game::GameSet;
 use crate::math::world_to_ground;
 use crate::model::ModelAssets;
 use crate::physics::Movement;
+use crate::player::Player;
 
-/// Distance from its spawn position at which an ennemy turns back
-const MAXIMUM_WANDER_DISTANCE: f32 = 300.0;
+/// Distance from the player at which an ennemy stops: close enough to touch them from every side
+const CHASE_STOP_DISTANCE: f32 = 25.0;
 /// Time between two reloads of an ennemy weapon, in seconds
 const RELOAD_COOLDOWN_SECS: f32 = 2.5;
 
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(
         Update,
-        // Turn back first: the attack is aimed in the direction the ennemy now heads
-        (turn_back_system, attack_system)
+        // Chase first: the attack is aimed in the direction the ennemy now faces
+        (chase_system, attack_system)
             .chain()
             .in_set(GameSet::Behavior),
     );
 }
 
-/// Keeps an ennemy close to where it spawned
-#[derive(Component)]
-pub(super) struct Wander {
-    origin: Vec2,
+/// Makes an ennemy face the player, and follow them once it is out of the ground
+#[derive(Component, Default)]
+pub(super) struct Chase {
+    elapsed_secs: f32,
 }
 
-impl Wander {
-    pub(super) fn new(origin: Vec2) -> Self {
-        Wander { origin }
-    }
+impl Chase {
+    /// Let time pass. True when the ennemy is out of the ground.
+    fn tick(&mut self, delta_secs: f32) -> bool {
+        self.elapsed_secs += delta_secs;
 
-    /// True when the ennemy shall head back: it is going too far from its origin, or is about to
-    /// leave the play area.
-    ///
-    /// An ennemy already on its way back keeps going. Without this, one still too far a frame
-    /// after turning back would turn again, and spin on the spot.
-    fn should_turn_back(&self, position: Vec2, direction: Vec2) -> bool {
-        let from_origin = position - self.origin;
-        let is_going_too_far =
-            from_origin.length() > MAXIMUM_WANDER_DISTANCE && from_origin.dot(direction) > 0.;
-
-        is_going_too_far || is_outside_arena(position + direction)
+        self.elapsed_secs >= RISE_DURATION_SECS
     }
 }
 
@@ -68,18 +60,38 @@ impl ReloadCooldown {
     }
 }
 
-fn turn_back_system(mut query: Query<(&Wander, &Transform, &mut Movement)>) {
-    for (wander, transform, mut movement) in query.iter_mut() {
-        if wander.should_turn_back(world_to_ground(transform.translation), movement.direction()) {
-            movement.reverse();
+/// Face the player and walk to them. Without a player, on the game over screen, stand still.
+fn chase_system(
+    time: Res<Time>,
+    player: Query<&Transform, With<Player>>,
+    mut query: Query<(&mut Chase, &Transform, &mut Movement)>,
+) {
+    let player_position = player
+        .single()
+        .ok()
+        .map(|transform| world_to_ground(transform.translation));
+
+    for (mut chase, transform, mut movement) in query.iter_mut() {
+        let is_out = chase.tick(time.delta_secs());
+        let to_player = player_position
+            .map(|position| position - world_to_ground(transform.translation))
+            .unwrap_or_default();
+
+        if let Some(direction) = to_player.try_normalize() {
+            movement.start_moving(direction);
+        }
+        if !is_out || to_player.length() <= CHASE_STOP_DISTANCE {
+            movement.stop();
         }
     }
 }
 
+/// Shoot at the player, whom the ennemies always face. Without a player, hold fire.
 fn attack_system(
     mut commands: Commands,
     models: Res<ModelAssets>,
     time: Res<Time>,
+    player: Query<(), With<Player>>,
     mut query: Query<(
         &Transform,
         &Movement,
@@ -88,6 +100,10 @@ fn attack_system(
         &mut ReloadCooldown,
     )>,
 ) {
+    if player.is_empty() {
+        return;
+    }
+
     for (transform, movement, faction, mut weapon, mut reload_cooldown) in query.iter_mut() {
         fire_weapon(
             &mut commands,
@@ -107,35 +123,60 @@ fn attack_system(
 
 #[cfg(test)]
 mod tests {
+    use bevy::ecs::system::RunSystemOnce;
+
     use super::*;
+    use crate::math::ground_to_world;
 
-    #[test]
-    fn ennemy_near_origin_keeps_heading() {
-        let wander = Wander::new(Vec2::new(15., 20.));
-
-        assert!(!wander.should_turn_back(Vec2::new(60., 40.), Vec2::X));
+    /// The movement of an ennemy at the center, `elapsed_secs` after it appeared
+    fn chase_movement(player_position: Option<Vec2>, elapsed_secs: f32) -> Movement {
+        let mut world = World::new();
+        world.init_resource::<Time>();
+        if let Some(position) = player_position {
+            world.spawn((
+                Player,
+                Transform::from_translation(ground_to_world(position, 0.)),
+            ));
+        }
+        let ennemy = world
+            .spawn((
+                Chase { elapsed_secs },
+                Transform::default(),
+                Movement::standing(100., Vec2::Y),
+            ))
+            .id();
+        world.run_system_once(chase_system).unwrap();
+        *world.get::<Movement>(ennemy).unwrap()
     }
 
     #[test]
-    fn ennemy_far_from_origin_turns_back() {
-        let wander = Wander::new(Vec2::new(-150., 0.));
+    fn ennemy_heads_towards_the_player_at_full_speed() {
+        let movement = chase_movement(Some(Vec2::new(-64., 0.)), RISE_DURATION_SECS);
 
-        assert!(wander.should_turn_back(Vec2::new(200., 0.), Vec2::X));
+        assert_eq!(movement, Movement::new(100., Vec2::NEG_X));
     }
 
     #[test]
-    fn ennemy_far_from_origin_but_coming_back_keeps_heading() {
-        let wander = Wander::new(Vec2::new(-150., 0.));
+    fn ennemy_only_faces_the_player_while_it_climbs_out_of_the_ground() {
+        let movement = chase_movement(Some(Vec2::new(300., 0.)), 0.);
 
-        assert!(!wander.should_turn_back(Vec2::new(200., 0.), -Vec2::X));
+        assert_eq!(movement, Movement::standing(100., Vec2::X));
     }
 
     #[test]
-    fn ennemy_leaving_arena_turns_back() {
-        let arena_edge = crate::game::clamp_to_arena(Vec2::new(0., 5000.));
-        let wander = Wander::new(arena_edge);
+    fn ennemy_next_to_the_player_stands_and_still_faces_them() {
+        let movement = chase_movement(Some(Vec2::new(16., 0.)), RISE_DURATION_SECS);
 
-        assert!(wander.should_turn_back(arena_edge, Vec2::Y));
+        assert_eq!(movement, Movement::standing(100., Vec2::X));
+    }
+
+    #[test]
+    fn ennemy_over_the_player_or_without_player_does_not_turn() {
+        for player_position in [Some(Vec2::ZERO), None] {
+            let movement = chase_movement(player_position, RISE_DURATION_SECS);
+
+            assert_eq!(movement, Movement::standing(100., Vec2::Y));
+        }
     }
 
     #[test]

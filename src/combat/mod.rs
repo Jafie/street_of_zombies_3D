@@ -1,14 +1,19 @@
-//! Hurting and killing: health, sides, weapons, the projectiles they fire and their explosions.
+//! Hurting and killing: health, sides, weapons, the projectiles they fire and their
+//! explosions, and bites.
 
+mod contact;
 mod explosion;
 mod health;
 mod hit_flash;
 mod projectile;
 mod weapon;
 
+pub use contact::{ContactDamage, ContactProtection};
 pub use health::Health;
 pub use hit_flash::HitFlash;
-pub use projectile::fire_weapon;
+#[cfg(test)]
+pub use projectile::Projectile;
+pub use projectile::{fire_weapon, PROJECTILE_HEIGHT};
 pub use weapon::{Weapon, WeaponStats};
 
 use bevy::prelude::*;
@@ -17,7 +22,12 @@ use crate::game::GameSet;
 
 pub fn plugin(app: &mut App) {
     app.add_message::<Hit>()
-        .add_plugins((projectile::plugin, explosion::plugin, hit_flash::plugin))
+        .add_plugins((
+            projectile::plugin,
+            explosion::plugin,
+            contact::plugin,
+            hit_flash::plugin,
+        ))
         .add_systems(Update, despawn_dead_system.in_set(GameSet::Cleanup));
 }
 
@@ -34,6 +44,10 @@ impl Faction {
         self != target
     }
 }
+
+/// Where an entity looks and fires, on the ground, when it is not where it moves. Of length 1.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct Aim(pub Vec2);
 
 /// Sent when an entity takes damage
 #[derive(Message, Debug, Clone, Copy)]

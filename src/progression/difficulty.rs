@@ -4,8 +4,10 @@ use bevy::prelude::*;
 
 use crate::game::{GameSet, GameState};
 
+/// Number of difficulty levels
+pub const DIFFICULTY_LEVELS: usize = 6;
 /// Name of each difficulty level. The last one is the maximum level.
-const LEVEL_NAMES: [&str; 6] = [
+const LEVEL_NAMES: [&str; DIFFICULTY_LEVELS] = [
     "EASY",
     "NORMAL",
     "HARD",
@@ -13,8 +15,13 @@ const LEVEL_NAMES: [&str; 6] = [
     "STILL OK?",
     "!YOU'LL DIE!",
 ];
-pub const MAX_DIFFICULTY_LEVEL: u32 = LEVEL_NAMES.len() as u32 - 1;
-const SECONDS_BEFORE_NEXT_LEVEL: u32 = 30;
+/// Levels at which new kinds of zombies appear
+#[cfg(test)]
+pub const HARD_LEVEL: u32 = 2;
+#[cfg(test)]
+pub const EXTREME_LEVEL: u32 = 3;
+pub const MAX_DIFFICULTY_LEVEL: u32 = DIFFICULTY_LEVELS as u32 - 1;
+const SECONDS_BEFORE_NEXT_LEVEL: u32 = 60;
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Difficulty>()
@@ -51,7 +58,7 @@ impl Difficulty {
         (!self.is_max_level()).then(|| self.time_on_level as u32 * 100 / SECONDS_BEFORE_NEXT_LEVEL)
     }
 
-    /// Let time pass: the next level is reached after 30 seconds on the current one
+    /// Let time pass: the next level is reached after a minute on the current one
     fn advance(&mut self, delta_secs: f32) {
         if self.is_max_level() {
             return;
@@ -98,6 +105,12 @@ mod tests {
         assert_eq!(difficulty.level(), 0);
         assert_eq!(difficulty.name(), "EASY");
         assert_eq!(difficulty.percent_until_next_level(), Some(0));
+    }
+
+    #[test]
+    fn named_levels_test() {
+        assert_eq!(difficulty_at_level(HARD_LEVEL).name(), "HARD");
+        assert_eq!(difficulty_at_level(EXTREME_LEVEL).name(), "EXTREME");
     }
 
     #[test]

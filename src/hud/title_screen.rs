@@ -24,9 +24,11 @@ const PROMPT_BLINK_PERIOD_SECS: f32 = 1.0;
 const PROMPT_SHOWN_SECS: f32 = 0.65;
 
 /// Each key and what it does
-const CONTROLS: [(&str, &str); 4] = [
-    ("ARROW KEYS", "MOVE"),
-    ("SPACE", "FIRE"),
+const CONTROLS: [(&str, &str); 5] = [
+    // The same keys, on an AZERTY and on a QWERTY keyboard
+    ("ZQSD / WASD", "MOVE"),
+    ("MOUSE", "AIM"),
+    ("LEFT CLICK", "FIRE"),
     ("R", "RESTART AFTER GAME OVER"),
     ("M", "SOUND ON / OFF"),
 ];

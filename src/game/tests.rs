@@ -10,13 +10,13 @@ use bevy::time::TimeUpdateStrategy;
 
 use super::{gameplay_plugin, GameAssets, GameState};
 use crate::bonus::{BonusKind, BonusSlot};
-use crate::combat::{Faction, Health, Hit, Weapon, WeaponStats};
-use crate::ennemy::{spawn_ennemy, Ennemy};
+use crate::combat::{Aim, Faction, Health, Hit, Projectile, Weapon, WeaponStats};
+use crate::ennemy::{spawn_ennemy, Ennemy, EnnemyKind};
 use crate::hud;
 use crate::math::{ground_to_world, world_to_ground};
 use crate::model::ModelAssets;
-use crate::physics::Hitbox;
-use crate::player::Player;
+use crate::physics::{Hitbox, Movement};
+use crate::player::{Player, FIRE_BUTTON};
 use crate::progression::{PointValue, Score};
 use crate::soundtrack::SoundSwitch;
 use crate::voices;
@@ -36,6 +36,7 @@ fn game() -> App {
         .init_asset::<AudioSource>()
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<ButtonInput<Key>>()
+        .init_resource::<ButtonInput<MouseButton>>()
         .init_resource::<SoundSwitch>()
         .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME))
         .add_plugins((gameplay_plugin, hud::plugin, voices::plugin, volume::plugin));
@@ -71,6 +72,23 @@ fn tap(app: &mut App, key: KeyCode) {
     app.world_mut()
         .resource_mut::<ButtonInput<KeyCode>>()
         .release(key);
+    run(app, 1);
+}
+
+/// Hold the fire button
+fn hold_trigger(app: &mut App) {
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(FIRE_BUTTON);
+}
+
+/// Hold the fire button for a single frame
+fn fire_once(app: &mut App) {
+    hold_trigger(app);
+    run(app, 1);
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .release(FIRE_BUTTON);
     run(app, 1);
 }
 
@@ -112,23 +130,28 @@ fn spawn_target(app: &mut App, position: Vec2) -> Entity {
         .id()
 }
 
-/// Spawn a zombie and kill it at once, with a hit going right
-fn kill_a_zombie(app: &mut App) -> Entity {
+/// Spawn a zombie facing away from the camera
+fn spawn_zombie(app: &mut App, kind: EnnemyKind, position: Vec2) -> Entity {
     let world = app.world_mut();
     let others: Vec<Entity> = world
         .query_filtered::<Entity, With<Ennemy>>()
         .iter(world)
         .collect();
     world.resource_scope(|world, models: Mut<ModelAssets>| {
-        spawn_ennemy(&mut world.commands(), &models, Vec2::ZERO, Vec2::Y);
+        spawn_ennemy(&mut world.commands(), &models, kind, position, Vec2::Y);
     });
     world.flush();
     let zombie = world
         .query_filtered::<Entity, With<Ennemy>>()
         .iter(world)
-        .find(|entity| !others.contains(entity))
-        .unwrap();
+        .find(|entity| !others.contains(entity));
+    zombie.unwrap()
+}
 
+/// Spawn a zombie and kill it at once, with a hit going right
+fn kill_a_zombie(app: &mut App) -> Entity {
+    let zombie = spawn_zombie(app, EnnemyKind::Walker, Vec2::ZERO);
+    let world = app.world_mut();
     world.get_mut::<Health>(zombie).unwrap().take_damage(3);
     world.write_message(Hit {
         target: zombie,
@@ -206,19 +229,53 @@ fn game_starts_on_space_with_a_player_model() {
 }
 
 #[test]
-fn arrow_keys_move_the_player_on_the_ground() {
+fn player_moves_at_the_same_speed_in_every_direction() {
+    let distance_with = |keys: &[KeyCode]| {
+        let mut app = started_game();
+        let player = player(&mut app);
+        let start = position_of(&app, player);
+        for key in keys {
+            hold(&mut app, *key);
+        }
+        run(&mut app, 10);
+
+        let translation = app.world().get::<Transform>(player).unwrap().translation;
+        assert_eq!(translation.y, 0.);
+        position_of(&app, player).distance(start)
+    };
+
+    let straight = distance_with(&[KeyCode::KeyW]);
+    assert!(straight > 40.);
+    // Forwards and sideways relatively to the aim, and in diagonal
+    for keys in [&[KeyCode::KeyA][..], &[KeyCode::KeyW, KeyCode::KeyD]] {
+        assert!((distance_with(keys) - straight).abs() < 0.1, "{keys:?}");
+    }
+}
+
+#[test]
+fn player_looks_and_fires_where_they_aim_while_moving_elsewhere() {
     let mut app = started_game();
     let player = player(&mut app);
-    let start = position_of(&app, player);
+    app.world_mut().get_mut::<Aim>(player).unwrap().0 = Vec2::NEG_X;
 
-    hold(&mut app, KeyCode::ArrowRight);
-    hold(&mut app, KeyCode::ArrowUp);
-    run(&mut app, 10);
+    hold(&mut app, KeyCode::KeyD);
+    hold_trigger(&mut app);
+    run(&mut app, FRAMES_PER_SECOND / 2);
 
-    let moved = position_of(&app, player) - start;
-    assert!(moved.x > 0. && moved.y > 0.);
-    let translation = app.world().get::<Transform>(player).unwrap().translation;
-    assert_eq!(translation.y, 0.);
+    assert!(position_of(&app, player).x > 100.);
+    let transform = app.world().get::<Transform>(player).unwrap();
+    assert!(transform.forward().dot(Vec3::NEG_X) > 0.99);
+    let world = app.world_mut();
+    let shots: Vec<(Movement, Faction)> = world
+        .query_filtered::<(&Movement, &Faction), With<Projectile>>()
+        .iter(world)
+        .map(|(movement, faction)| (*movement, *faction))
+        .collect();
+    assert!(!shots.is_empty());
+    for (movement, faction) in shots {
+        assert_eq!(faction, Faction::Player);
+        assert_eq!(movement.direction(), Vec2::NEG_X);
+    }
 }
 
 #[test]
@@ -229,12 +286,79 @@ fn shooting_kills_and_scores() {
     let position = position_of(&app, player) + Vec2::new(0., 120.);
     let target = spawn_target(&mut app, position);
 
-    hold(&mut app, KeyCode::Space);
+    hold_trigger(&mut app);
     run(&mut app, 2 * FRAMES_PER_SECOND);
 
     assert!(app.world().get_entity(target).is_err());
     // 3 hits and a kill. A zombie appearing in the line of fire may add some.
     assert!(app.world().resource::<Score>().value() >= 3 * 50 + 4 * 50);
+}
+
+#[test]
+fn zombies_without_a_gun_reach_the_player_and_bite() {
+    for kind in [EnnemyKind::Walker, EnnemyKind::Runner] {
+        let mut app = started_game();
+        let player = player(&mut app);
+        let zombie = spawn_zombie(&mut app, kind, Vec2::ZERO);
+        let start = position_of(&app, zombie);
+
+        // The player starts 215 away: more than 1 s for a walker
+        run(&mut app, FRAMES_PER_SECOND / 2);
+        assert_eq!(position_of(&app, zombie), start, "still climbing out");
+        assert_eq!(app.world().get::<Health>(player), Some(&Health::new(5)));
+
+        run(&mut app, 2 * FRAMES_PER_SECOND);
+        let distance = position_of(&app, zombie).distance(position_of(&app, player));
+        assert!(distance < 30., "{kind:?} is {distance} away");
+        let health = app.world().get::<Health>(player).unwrap();
+        assert!(health.current() < health.max());
+    }
+}
+
+#[test]
+fn zombie_with_a_gun_follows_the_player_and_shoots_at_them() {
+    for start in [
+        Vec2::new(0., 200.),
+        Vec2::new(-400., -215.),
+        Vec2::new(300., 100.),
+    ] {
+        let mut app = started_game();
+        let player = player(&mut app);
+        let player_position = position_of(&app, player);
+        let zombie = spawn_zombie(&mut app, EnnemyKind::Gunner, start);
+
+        // Its first reload comes after 2.5 s
+        run(&mut app, 3 * FRAMES_PER_SECOND);
+
+        let walked =
+            start.distance(player_position) - position_of(&app, zombie).distance(player_position);
+        assert!(walked > 100., "walked {walked} from {start}");
+        let world = app.world_mut();
+        let shots: Vec<(Vec2, Vec2)> = world
+            .query_filtered::<(&Transform, &Movement, &Faction), With<Projectile>>()
+            .iter(world)
+            .filter(|(_, _, faction)| **faction == Faction::Ennemy)
+            .map(|(transform, movement, _)| {
+                (world_to_ground(transform.translation), movement.direction())
+            })
+            .collect();
+        assert!(!shots.is_empty());
+        for (position, direction) in shots {
+            let to_player = (player_position - position).normalize();
+            assert!(direction.distance(to_player) < 1e-2, "from {start}");
+        }
+    }
+}
+
+#[test]
+fn space_does_not_fire() {
+    let mut app = started_game();
+
+    hold(&mut app, KeyCode::Space);
+    run(&mut app, FRAMES_PER_SECOND / 2);
+
+    let world = app.world_mut();
+    assert_eq!(world.query::<&Projectile>().iter(world).count(), 0);
 }
 
 #[test]
@@ -253,7 +377,7 @@ fn one_rocket_kills_a_group_and_spares_the_player() {
     let distant = spawn_target(&mut app, center + Vec2::new(300., 0.));
     give_bonus(&mut app, BonusKind::Bazooka);
 
-    tap(&mut app, KeyCode::Space);
+    fire_once(&mut app);
     run(&mut app, FRAMES_PER_SECOND);
 
     for target in group {
@@ -270,13 +394,13 @@ fn bazooka_is_given_back_after_three_rockets() {
     let player = player(&mut app);
     give_bonus(&mut app, BonusKind::Bazooka);
 
-    // Space is released between the shots, which reloads the other weapons
+    // The trigger is released between the shots, which reloads the other weapons
     for shots_left in [2, 1] {
-        tap(&mut app, KeyCode::Space);
+        fire_once(&mut app);
         run(&mut app, FRAMES_PER_SECOND);
         assert!(is_shown(&mut app, &format!("BAZOOKA  x{shots_left}")));
     }
-    tap(&mut app, KeyCode::Space);
+    fire_once(&mut app);
 
     let weapon = app.world().get::<Weapon>(player).unwrap();
     assert_eq!(weapon.stats(), WeaponStats::PISTOL);
@@ -320,7 +444,7 @@ fn killed_zombie_falls_then_disappears() {
 }
 
 #[test]
-fn characters_cry_when_hit() {
+fn only_the_player_cries_when_surviving_a_hit() {
     let mut app = started_game();
     let player = player(&mut app);
     let zombie = app.world_mut().spawn(Faction::Ennemy).id();
@@ -340,7 +464,7 @@ fn characters_cry_when_hit() {
 
     let assets = app.world().resource::<GameAssets>();
     assert_eq!(player_cries, std::slice::from_ref(&assets.player_hit_sound));
-    assert_eq!(zombie_cries, std::slice::from_ref(&assets.zombie_hit_sound));
+    assert!(zombie_cries.is_empty());
 }
 
 #[test]

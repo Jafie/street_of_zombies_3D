@@ -20,6 +20,9 @@ const RISE_DEPTH: f32 = 68.0;
 pub enum CharacterModel {
     Player,
     Zombie,
+    /// Darker and angry, with a rifle held in both hands
+    ArmedZombie,
+    YellowZombie,
 }
 
 pub(super) struct PlayerMaterials {
@@ -53,13 +56,40 @@ pub(super) struct ZombieMaterials {
 }
 
 impl ZombieMaterials {
-    pub(super) fn new(materials: &mut Assets<StandardMaterial>) -> Self {
+    pub(super) fn green(materials: &mut Assets<StandardMaterial>) -> Self {
+        let (skin, shirt) = (Color::srgb(0.42, 0.62, 0.45), Color::srgb(0.80, 0.80, 0.76));
+        ZombieMaterials::new(materials, skin, shirt)
+    }
+
+    pub(super) fn yellow(materials: &mut Assets<StandardMaterial>) -> Self {
+        let (skin, shirt) = (Color::srgb(0.95, 0.85, 0.10), Color::srgb(0.90, 0.65, 0.05));
+        ZombieMaterials::new(materials, skin, shirt)
+    }
+
+    fn new(materials: &mut Assets<StandardMaterial>, skin: Color, shirt: Color) -> Self {
         ZombieMaterials {
-            skin: materials.add(matte(Color::srgb(0.42, 0.62, 0.45))),
-            shirt: materials.add(matte(Color::srgb(0.80, 0.80, 0.76))),
+            skin: materials.add(matte(skin)),
+            shirt: materials.add(matte(shirt)),
             trousers: materials.add(matte(Color::srgb(0.33, 0.17, 0.09))),
             blood: materials.add(matte(Color::srgb(0.40, 0.03, 0.03))),
             eyes: materials.add(glowing(LinearRgba::rgb(5.0, 0.4, 0.1))),
+        }
+    }
+}
+
+pub(super) struct ArmedZombieMaterials {
+    body: ZombieMaterials,
+    brows: Handle<StandardMaterial>,
+    teeth: Handle<StandardMaterial>,
+}
+
+impl ArmedZombieMaterials {
+    pub(super) fn new(materials: &mut Assets<StandardMaterial>) -> Self {
+        let (skin, shirt) = (Color::srgb(0.10, 0.27, 0.11), Color::srgb(0.42, 0.36, 0.24));
+        ArmedZombieMaterials {
+            body: ZombieMaterials::new(materials, skin, shirt),
+            brows: materials.add(matte(Color::srgb(0.02, 0.05, 0.02))),
+            teeth: materials.add(matte(Color::srgb(0.90, 0.86, 0.68))),
         }
     }
 }
@@ -69,7 +99,11 @@ impl ModelAssets {
     pub fn spawn_character(&self, character: &mut ChildSpawnerCommands, model: CharacterModel) {
         match model {
             CharacterModel::Player => self.spawn_player(character),
-            CharacterModel::Zombie => self.spawn_zombie(character),
+            CharacterModel::Zombie => self.spawn_unarmed_zombie(character, &self.zombie),
+            CharacterModel::ArmedZombie => self.spawn_armed_zombie(character),
+            CharacterModel::YellowZombie => {
+                self.spawn_unarmed_zombie(character, &self.yellow_zombie);
+            }
         }
     }
 
@@ -149,14 +183,154 @@ impl ModelAssets {
             });
     }
 
-    fn spawn_zombie(&self, character: &mut ChildSpawnerCommands) {
+    /// A zombie with its arms stretched out in front
+    fn spawn_unarmed_zombie(
+        &self,
+        character: &mut ChildSpawnerCommands,
+        materials: &ZombieMaterials,
+    ) {
+        let ZombieMaterials {
+            skin,
+            shirt,
+            blood,
+            eyes,
+            ..
+        } = materials;
+
+        self.spawn_zombie_body(character, materials, |body| {
+            self.spawn_boxes(
+                body,
+                &[
+                    // Jaw, eyes
+                    (Vec3::new(10., 2.5, 1.), Vec3::new(0., 49.5, -10.4), blood),
+                    (Vec3::new(3., 3., 1.), Vec3::new(-4., 55., -10.4), eyes),
+                    (Vec3::new(3., 3., 1.), Vec3::new(4., 55., -10.4), eyes),
+                ],
+            );
+
+            for side in [-1., 1.] {
+                // One arm higher than the other
+                self.spawn_limb(
+                    body,
+                    Vec3::new(side * 14., SHOULDER_HEIGHT + 1., 0.),
+                    Limb {
+                        rest: Quat::from_rotation_x(FRAC_PI_2 - 0.12 + side * 0.15),
+                        swing_angle: side * 0.18,
+                    },
+                    &[
+                        (Vec3::new(7., 7., 7.), Vec3::new(0., -2., 0.), shirt),
+                        (Vec3::new(6., 20., 6.), Vec3::new(0., -15., 0.), skin),
+                    ],
+                );
+            }
+        });
+    }
+
+    /// A zombie with an angry face, aiming a rifle held in both hands
+    fn spawn_armed_zombie(&self, character: &mut ChildSpawnerCommands) {
+        let ArmedZombieMaterials {
+            body: materials,
+            brows,
+            teeth,
+        } = &self.armed_zombie;
+        let ZombieMaterials {
+            skin,
+            shirt,
+            blood,
+            eyes,
+            ..
+        } = materials;
+
+        self.spawn_zombie_body(character, materials, |body| {
+            // Mouth wide open, showing its teeth
+            self.spawn_boxes(
+                body,
+                &[(Vec3::new(12., 5.5, 1.), Vec3::new(0., 49.5, -10.4), blood)],
+            );
+            for x in [-4.2, -1.4, 1.4, 4.2] {
+                self.spawn_boxes(
+                    body,
+                    &[
+                        (Vec3::new(1.8, 1.8, 1.), Vec3::new(x, 51.2, -10.9), teeth),
+                        (Vec3::new(1.8, 1.5, 1.), Vec3::new(x, 47.6, -10.9), teeth),
+                    ],
+                );
+            }
+
+            for side in [-1., 1.] {
+                // Eyes and thick brows, frowning: they go down towards the nose
+                let frown = side * 0.45;
+                self.spawn_tilted_box(
+                    body,
+                    (
+                        Vec3::new(5., 2.6, 1.),
+                        Vec3::new(side * 4., 55., -10.5),
+                        eyes,
+                    ),
+                    frown,
+                );
+                self.spawn_tilted_box(
+                    body,
+                    (
+                        Vec3::new(8.5, 2.6, 3.),
+                        Vec3::new(side * 4.1, 57.6, -11.),
+                        brows,
+                    ),
+                    frown,
+                );
+
+                // One hand on the grip, the other one further along the rifle
+                let (turn, forearm_length) = if side > 0. { (0.62, 16.) } else { (0.48, 21.) };
+                self.spawn_limb(
+                    body,
+                    Vec3::new(side * 14., SHOULDER_HEIGHT + 1., 0.),
+                    Limb {
+                        rest: Quat::from_rotation_y(side * turn) * Quat::from_rotation_x(FRAC_PI_2),
+                        swing_angle: 0.05,
+                    },
+                    &[
+                        (Vec3::new(7., 7., 7.), Vec3::new(0., -2., 0.), shirt),
+                        (
+                            Vec3::new(6., forearm_length, 6.),
+                            Vec3::new(0., -5. - forearm_length / 2., 0.),
+                            skin,
+                        ),
+                    ],
+                );
+            }
+
+            self.spawn_boxes(
+                body,
+                &[
+                    // Stock, body, barrel, magazine
+                    (Vec3::new(3.5, 5., 8.), Vec3::new(0., 45., -10.), &self.gun),
+                    (Vec3::new(4.5, 6., 18.), Vec3::new(0., 46., -22.), &self.gun),
+                    (
+                        Vec3::new(2.5, 2.5, 14.),
+                        Vec3::new(0., 46.5, -37.),
+                        &self.gun,
+                    ),
+                    (Vec3::new(3., 9., 4.5), Vec3::new(0., 39.5, -21.), &self.gun),
+                ],
+            );
+        });
+    }
+
+    /// What all the zombies have in common, coming out of the ground: everything but the face and
+    /// the arms, added by `spawn_face_and_arms`
+    fn spawn_zombie_body(
+        &self,
+        character: &mut ChildSpawnerCommands,
+        materials: &ZombieMaterials,
+        spawn_face_and_arms: impl FnOnce(&mut ChildSpawnerCommands),
+    ) {
         let ZombieMaterials {
             skin,
             shirt,
             trousers,
             blood,
-            eyes,
-        } = &self.zombie;
+            ..
+        } = materials;
 
         character
             .spawn((
@@ -172,11 +346,8 @@ impl ModelAssets {
                         (Vec3::new(20., 7., 12.), Vec3::new(0., 26., 0.), trousers),
                         (Vec3::new(23., 18., 13.), Vec3::new(0., 38., 0.), shirt),
                         (Vec3::new(9., 11., 1.), Vec3::new(3., 38., -6.6), blood),
-                        // Head sunk in the shoulders, jaw, eyes
+                        // Head sunk in the shoulders
                         (Vec3::new(16., 15., 15.), Vec3::new(0., 54., -3.), skin),
-                        (Vec3::new(10., 2.5, 1.), Vec3::new(0., 49.5, -10.4), blood),
-                        (Vec3::new(3., 3., 1.), Vec3::new(-4., 55., -10.4), eyes),
-                        (Vec3::new(3., 3., 1.), Vec3::new(4., 55., -10.4), eyes),
                     ],
                 );
 
@@ -193,20 +364,9 @@ impl ModelAssets {
                             (Vec3::new(8., 6., 11.), Vec3::new(0., -21., -1.), skin),
                         ],
                     );
-                    // Arms stretched out in front, one higher than the other
-                    self.spawn_limb(
-                        body,
-                        Vec3::new(side * 14., SHOULDER_HEIGHT + 1., 0.),
-                        Limb {
-                            rest: Quat::from_rotation_x(FRAC_PI_2 - 0.12 + side * 0.15),
-                            swing_angle: side * 0.18,
-                        },
-                        &[
-                            (Vec3::new(7., 7., 7.), Vec3::new(0., -2., 0.), shirt),
-                            (Vec3::new(6., 20., 6.), Vec3::new(0., -15., 0.), skin),
-                        ],
-                    );
                 }
+
+                spawn_face_and_arms(body);
             });
     }
 
@@ -227,6 +387,23 @@ impl ModelAssets {
         .with_children(|limb| self.spawn_boxes(limb, boxes));
     }
 
+    /// A box turned by `angle` around the axis the character looks along
+    fn spawn_tilted_box(&self, parent: &mut ChildSpawnerCommands, part: BoxPart, angle: f32) {
+        let (size, center, material) = part;
+        parent
+            .spawn((
+                self.box_part(part),
+                FlashingPart {
+                    material: material.clone(),
+                },
+            ))
+            .insert(
+                Transform::from_translation(center)
+                    .with_rotation(Quat::from_rotation_z(angle))
+                    .with_scale(size),
+            );
+    }
+
     fn spawn_boxes(&self, parent: &mut ChildSpawnerCommands, boxes: &[BoxPart]) {
         for part in boxes {
             parent.spawn((
@@ -242,6 +419,13 @@ impl ModelAssets {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const ALL_MODELS: [CharacterModel; 4] = [
+        CharacterModel::Player,
+        CharacterModel::Zombie,
+        CharacterModel::ArmedZombie,
+        CharacterModel::YellowZombie,
+    ];
 
     /// A world with a single character
     fn world_with(model: CharacterModel) -> World {
@@ -261,7 +445,7 @@ mod tests {
 
     #[test]
     fn characters_have_two_arms_and_two_legs() {
-        for model in [CharacterModel::Player, CharacterModel::Zombie] {
+        for model in ALL_MODELS {
             let mut world = world_with(model);
 
             assert_eq!(world.query::<&Limb>().iter(&world).count(), 4, "{model:?}");
@@ -270,10 +454,25 @@ mod tests {
 
     #[test]
     fn whole_body_flashes_on_a_hit() {
-        for model in [CharacterModel::Player, CharacterModel::Zombie] {
+        for model in ALL_MODELS {
             let mut world = world_with(model);
 
             assert!(world.query::<&FlashingPart>().iter(&world).count() > 10);
+        }
+    }
+
+    #[test]
+    fn only_the_player_and_the_armed_zombie_hold_a_gun() {
+        for model in ALL_MODELS {
+            let mut world = world_with(model);
+            let gun = world.resource::<ModelAssets>().gun.clone();
+
+            let has_gun = world
+                .query::<&FlashingPart>()
+                .iter(&world)
+                .any(|part| part.material == gun);
+            let is_armed = matches!(model, CharacterModel::Player | CharacterModel::ArmedZombie);
+            assert_eq!(has_gun, is_armed, "{model:?}");
         }
     }
 

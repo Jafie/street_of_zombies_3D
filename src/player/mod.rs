@@ -2,11 +2,13 @@
 
 mod input;
 
+pub use input::FIRE_BUTTON;
+
 use bevy::prelude::*;
 
 use crate::animation::WalkAnimation;
 use crate::bonus::BonusSlot;
-use crate::combat::{Faction, Health, HitFlash, Weapon, WeaponStats};
+use crate::combat::{Aim, ContactProtection, Faction, Health, HitFlash, Weapon, WeaponStats};
 use crate::game::{despawn_on_restart, GameSet, GameState};
 use crate::math::{facing_rotation, ground_to_world};
 use crate::model::{CharacterModel, ModelAssets};
@@ -14,7 +16,7 @@ use crate::physics::{Hitbox, Movement};
 
 const PLAYER_START_POSITION: Vec2 = Vec2::new(0.0, -215.0);
 const PLAYER_START_DIRECTION: Vec2 = Vec2::Y;
-const PLAYER_SPEED: f32 = 350.0;
+pub const PLAYER_SPEED: f32 = 350.0;
 const PLAYER_HEALTH: u32 = 5;
 const PLAYER_HITBOX: Hitbox = Hitbox(Vec2::new(35., 40.));
 const PLAYER_WEAPON: WeaponStats = WeaponStats::PISTOL;
@@ -43,9 +45,11 @@ fn spawn_player_system(mut commands: Commands, models: Res<ModelAssets>) {
                 .with_rotation(facing_rotation(PLAYER_START_DIRECTION)),
             Visibility::default(),
             Movement::standing(PLAYER_SPEED, PLAYER_START_DIRECTION),
+            Aim(PLAYER_START_DIRECTION),
             PLAYER_HITBOX,
             Health::new(PLAYER_HEALTH),
             PLAYER_HIT_FLASH,
+            ContactProtection::default(),
             Faction::Player,
             Weapon::new(PLAYER_WEAPON),
             BonusSlot::default(),

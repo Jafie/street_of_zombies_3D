@@ -1,10 +1,11 @@
-//! Animation of the characters: they turn towards where they head, swing their limbs while they
+//! Animation of the characters: they turn towards where they aim or head, swing their limbs while they
 //! walk, and the zombies climb out of the ground.
 
 use std::f32::consts::TAU;
 
 use bevy::prelude::*;
 
+use crate::combat::Aim;
 use crate::game::GameSet;
 use crate::math::{facing_rotation, world_to_ground};
 use crate::physics::Movement;
@@ -16,7 +17,7 @@ const SWING_DECAY_RATE: f32 = 14.0;
 /// How fast a character turns towards its direction
 const TURN_DECAY_RATE: f32 = 16.0;
 /// Time a character takes to climb out of the ground
-const RISE_DURATION_SECS: f32 = 0.7;
+pub const RISE_DURATION_SECS: f32 = 0.7;
 
 pub fn plugin(app: &mut App) {
     app.add_systems(
@@ -30,7 +31,7 @@ pub fn plugin(app: &mut App) {
     );
 }
 
-/// Turns a character towards its direction, and swings its limbs while it moves
+/// Turns a character towards its aim, or else its direction, and swings its limbs while it moves
 #[derive(Component)]
 pub struct WalkAnimation {
     /// Position at the last frame, to know how far the character walked since
@@ -117,11 +118,12 @@ impl RiseFromGround {
 
 fn face_direction_system(
     time: Res<Time>,
-    mut query: Query<(&Movement, &mut Transform), With<WalkAnimation>>,
+    mut query: Query<(&Movement, Option<&Aim>, &mut Transform), With<WalkAnimation>>,
 ) {
-    for (movement, mut transform) in query.iter_mut() {
+    for (movement, aim, mut transform) in query.iter_mut() {
+        let direction = aim.map_or(movement.direction(), |aim| aim.0);
         transform.rotation.smooth_nudge(
-            &facing_rotation(movement.direction()),
+            &facing_rotation(direction),
             TURN_DECAY_RATE,
             time.delta_secs(),
         );

@@ -18,7 +18,7 @@ mod volume;
 use bevy::prelude::*;
 use bevy::render::settings::{Backends, RenderCreation, WgpuSettings};
 use bevy::render::RenderPlugin;
-use bevy::window::{WindowPlugin, WindowResizeConstraints};
+use bevy::window::{CursorOptions, WindowPlugin, WindowResizeConstraints};
 
 // Resolution
 const GAME_RESOLUTION_WIDTH: u32 = 1280;
@@ -46,6 +46,11 @@ fn main() {
                             min_height: MINIMUM_WINDOW_HEIGHT,
                             ..Default::default()
                         },
+                        ..Default::default()
+                    }),
+                    // The game draws its own: see `hud/cursor.rs`
+                    primary_cursor_options: Some(CursorOptions {
+                        visible: false,
                         ..Default::default()
                     }),
                     ..Default::default()

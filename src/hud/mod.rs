@@ -1,13 +1,18 @@
-//! What is shown over the game: the title screen, the scoreboard, the game over panel, and the
-//! controls of the sound.
+//! What is shown over the game: the title screen, the scoreboard, the game over panel, the
+//! controls of the sound, and the mouse cursor.
 
+mod cursor;
 mod game_over;
 mod music_button;
 mod scoreboard;
 mod title_screen;
 mod volume_bar;
 
+use bevy::input::InputSystems;
+use bevy::picking::PickingSystems;
 use bevy::prelude::*;
+
+use crate::player::FIRE_BUTTON;
 
 /// Dark red of the frames around the scoreboard and the panels
 const ACCENT_COLOR: Color = Color::srgb(0.55, 0.06, 0.06);
@@ -36,7 +41,21 @@ pub fn plugin(app: &mut App) {
         game_over::plugin,
         music_button::plugin,
         volume_bar::plugin,
-    ));
+        cursor::plugin,
+    ))
+    // `keep_press_from_game` clears what `InputSystems` reads
+    .configure_sets(PreUpdate, PickingSystems::Hover.after(InputSystems));
+}
+
+/// Observer of the controls to click on: pressing them does not fire. The game sees nothing until
+/// the button is pressed again, even when the mouse is dragged out of the control.
+fn keep_press_from_game(
+    press: On<PointerPress>,
+    mut mouse_input: ResMut<ButtonInput<MouseButton>>,
+) {
+    if press.button == PointerButton::Primary {
+        mouse_input.reset(FIRE_BUTTON);
+    }
 }
 
 fn text_font(font: &Handle<Font>, font_size: f32) -> TextFont {

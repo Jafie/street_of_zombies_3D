@@ -48,11 +48,6 @@ impl Movement {
         self.is_moving = false;
     }
 
-    /// Head the opposite way
-    pub fn reverse(&mut self) {
-        self.direction = -self.direction;
-    }
-
     /// The position after moving for `delta_secs`, kept inside the play area.
     /// `None` while standing still.
     pub fn next_position(&self, position: Vec2, delta_secs: f32) -> Option<Vec2> {
@@ -121,13 +116,5 @@ mod tests {
 
         assert_eq!(movement.direction(), Vec2::new(5., 10.));
         assert_eq!(movement.next_position(Vec2::ZERO, 0.1), None);
-    }
-
-    #[test]
-    fn reverse_flips_direction() {
-        let mut movement = Movement::new(500.0, Vec2::new(5., -10.));
-        movement.reverse();
-
-        assert_eq!(movement.direction(), Vec2::new(-5., 10.));
     }
 }

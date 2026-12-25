@@ -57,7 +57,7 @@ impl WeaponStats {
         }),
     };
 
-    /// Slow projectiles and a few shots per reload. Held by the ennemies.
+    /// Slow projectiles and a few shots per reload. Held by the zombies with a gun.
     pub const ZOMBIE_PISTOL: Self = WeaponStats {
         projectile_speed: 300.0,
         fire_rate: 0.5,
