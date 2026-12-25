@@ -15,10 +15,19 @@ pub enum BonusKind {
     MachineGun,
     /// A few rockets, with an explosion that hurts all the ennemies around
     Bazooka,
+    /// Several bullets at once, in different directions
+    Shotgun,
+    /// Bounces from one ennemy to the next, without having to aim
+    Boomerang,
 }
 
 impl BonusKind {
-    const ALL: [BonusKind; 2] = [BonusKind::MachineGun, BonusKind::Bazooka];
+    const ALL: [BonusKind; 4] = [
+        BonusKind::MachineGun,
+        BonusKind::Bazooka,
+        BonusKind::Shotgun,
+        BonusKind::Boomerang,
+    ];
 
     /// Any kind, each with the same chance
     pub fn random(rng: &mut impl Rng) -> Self {
@@ -30,7 +39,7 @@ impl BonusKind {
     pub fn duration(self) -> Option<f32> {
         match self {
             BonusKind::MachineGun => Some(MACHINE_GUN_BONUS_DURATION),
-            BonusKind::Bazooka => None,
+            BonusKind::Bazooka | BonusKind::Shotgun | BonusKind::Boomerang => None,
         }
     }
 
@@ -39,6 +48,8 @@ impl BonusKind {
         match self {
             BonusKind::MachineGun => "MACHINE GUN",
             BonusKind::Bazooka => "BAZOOKA",
+            BonusKind::Shotgun => "SHOTGUN",
+            BonusKind::Boomerang => "BOOMERANG",
         }
     }
 
@@ -47,6 +58,8 @@ impl BonusKind {
         match self {
             BonusKind::MachineGun => Color::srgb(1.0, 0.84, 0.0),
             BonusKind::Bazooka => Color::srgb(0.2, 0.6, 1.0),
+            BonusKind::Shotgun => Color::srgb(1.0, 0.35, 0.05),
+            BonusKind::Boomerang => Color::srgb(0.15, 1.0, 0.6),
         }
     }
 
@@ -55,6 +68,8 @@ impl BonusKind {
         match self {
             BonusKind::MachineGun => WeaponStats::MACHINE_GUN,
             BonusKind::Bazooka => WeaponStats::BAZOOKA,
+            BonusKind::Shotgun => WeaponStats::SHOTGUN,
+            BonusKind::Boomerang => WeaponStats::BOOMERANG,
         }
     }
 }
@@ -77,9 +92,16 @@ mod tests {
     }
 
     #[test]
-    fn bazooka_bonus_has_three_shots_and_no_duration() {
-        assert_eq!(BonusKind::Bazooka.duration(), None);
-        assert_eq!(BonusKind::Bazooka.weapon().max_amo, 3);
+    fn other_bonuses_last_until_their_last_shot() {
+        for (kind, shots) in [
+            (BonusKind::Bazooka, 3),
+            (BonusKind::Shotgun, 10),
+            (BonusKind::Boomerang, 4),
+        ] {
+            assert_eq!(kind.duration(), None);
+            assert_eq!(kind.weapon().max_amo, shots);
+            assert!(!kind.weapon().is_reloadable);
+        }
     }
 
     #[test]

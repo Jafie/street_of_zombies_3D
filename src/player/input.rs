@@ -72,8 +72,8 @@ fn aim_direction(cursor_ray: Ray3d, player_position: Vec2) -> Option<Vec2> {
     (to_target.length() > MINIMUM_AIM_DISTANCE).then(|| to_target.normalize())
 }
 
-/// Fire while the left mouse button is held, reload while it is released (except the bazooka, which
-/// cannot be).
+/// Fire while the left mouse button is held, reload while it is released (except the
+/// weapons that cannot be).
 ///
 /// Weapons start empty, so reloading on release is what makes the first shot possible.
 fn fire_input_system(

@@ -1,6 +1,7 @@
-//! Hurting and killing: health, sides, weapons, the projectiles they fire and their
-//! explosions, and bites.
+//! Hurting and killing: health, sides, weapons, the projectiles they fire, their
+//! explosions, boomerangs, and bites.
 
+mod boomerang;
 mod contact;
 mod explosion;
 mod health;
@@ -8,6 +9,8 @@ mod hit_flash;
 mod projectile;
 mod weapon;
 
+#[cfg(test)]
+pub use boomerang::Boomerang;
 pub use contact::{ContactDamage, ContactProtection};
 pub use health::Health;
 pub use hit_flash::HitFlash;
@@ -25,6 +28,7 @@ pub fn plugin(app: &mut App) {
         .add_plugins((
             projectile::plugin,
             explosion::plugin,
+            boomerang::plugin,
             contact::plugin,
             hit_flash::plugin,
         ))

@@ -159,6 +159,8 @@ fn spawn_bonus_drop(
             .with_children(|model| match kind {
                 BonusKind::MachineGun => models.spawn_machine_gun(model, &material),
                 BonusKind::Bazooka => models.spawn_bazooka(model, &material),
+                BonusKind::Shotgun => models.spawn_shotgun(model, &material),
+                BonusKind::Boomerang => models.spawn_boomerang(model, &material),
             });
             // The spot to step on
             drop.spawn((

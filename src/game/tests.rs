@@ -10,7 +10,7 @@ use bevy::time::TimeUpdateStrategy;
 
 use super::{gameplay_plugin, GameAssets, GameState};
 use crate::bonus::{BonusKind, BonusSlot};
-use crate::combat::{Aim, Faction, Health, Hit, Projectile, Weapon, WeaponStats};
+use crate::combat::{Aim, Boomerang, Faction, Health, Hit, Projectile, Weapon, WeaponStats};
 use crate::ennemy::{spawn_ennemy, Ennemy, EnnemyKind};
 use crate::hud;
 use crate::math::{ground_to_world, world_to_ground};
@@ -463,6 +463,48 @@ fn bazooka_is_given_back_after_three_rockets() {
     assert_eq!(weapon.stats(), WeaponStats::PISTOL);
     let bonus_slot = app.world().get::<BonusSlot>(player).unwrap();
     assert_eq!(bonus_slot.status(weapon), None);
+}
+
+#[test]
+fn shotgun_fires_five_bullets_for_one_amo() {
+    let mut app = started_game();
+    give_bonus(&mut app, BonusKind::Shotgun);
+
+    fire_once(&mut app);
+
+    let world = app.world_mut();
+    let mut directions: Vec<f32> = world
+        .query_filtered::<&Movement, With<Projectile>>()
+        .iter(world)
+        .map(|movement| movement.direction().to_angle())
+        .collect();
+    directions.sort_by(f32::total_cmp);
+    directions.dedup();
+    assert_eq!(directions.len(), 5);
+    assert!(is_shown(&mut app, "SHOTGUN  x9"));
+}
+
+#[test]
+fn boomerang_hits_the_nearest_zombies_without_aiming() {
+    let mut app = started_game();
+    // On both sides, while the player looks away from the camera
+    let player = player(&mut app);
+    let start = position_of(&app, player);
+    let targets = [-120., 160.].map(|x| spawn_target(&mut app, start + Vec2::new(x, 0.)));
+    give_bonus(&mut app, BonusKind::Boomerang);
+
+    fire_once(&mut app);
+    assert!(is_shown(&mut app, "BOOMERANG  x3"));
+    // Long enough even if it goes through some zombies that just appeared
+    run(&mut app, 2 * FRAMES_PER_SECOND);
+
+    for target in targets {
+        let health = app.world().get::<Health>(target);
+        assert!(health.is_none_or(|health| health.current() < 3));
+    }
+    run(&mut app, 4 * FRAMES_PER_SECOND);
+    let world = app.world_mut();
+    assert_eq!(world.query::<&Boomerang>().iter(world).count(), 0);
 }
 
 #[test]

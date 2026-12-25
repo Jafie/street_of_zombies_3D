@@ -4,6 +4,23 @@ use bevy::prelude::*;
 
 use crate::combat::explosion::Blast;
 
+/// What leaves a weapon each time it fires. It always costs one amo.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Shot {
+    /// A single bullet
+    Bullet,
+    /// Several bullets at once, in different directions
+    Spread {
+        bullets: u32,
+        /// Angle between two neighbours, in radians
+        angle: f32,
+    },
+    /// A rocket, which explodes when it hits
+    Rocket(Blast),
+    /// A boomerang, which bounces from one target to the next
+    Boomerang { max_hits: u32 },
+}
+
 /// What a weapon fires and how often. The constants are the weapons of the game.
 ///
 /// To add a weapon, add a constant here and give it to an entity with `Weapon::new`.
@@ -19,8 +36,7 @@ pub struct WeaponStats {
     pub is_reloadable: bool,
     /// Distance travelled by a projectile before it disappears
     pub range: f32,
-    /// The explosion set off by a projectile that hits. `None` for a simple bullet.
-    pub blast: Option<Blast>,
+    pub shot: Shot,
 }
 
 impl WeaponStats {
@@ -31,7 +47,7 @@ impl WeaponStats {
         max_amo: 800,
         is_reloadable: true,
         range: 700.0,
-        blast: None,
+        shot: Shot::Bullet,
     };
 
     /// Rapid fire, given by the machine gun bonus
@@ -41,7 +57,7 @@ impl WeaponStats {
         max_amo: 800,
         is_reloadable: true,
         range: 700.0,
-        blast: None,
+        shot: Shot::Bullet,
     };
 
     /// A few rockets that explode on a hit, given by the bazooka bonus
@@ -51,10 +67,33 @@ impl WeaponStats {
         max_amo: 3,
         is_reloadable: false,
         range: 700.0,
-        blast: Some(Blast {
+        shot: Shot::Rocket(Blast {
             radius: 130.0,
             damage: 5,
         }),
+    };
+
+    /// Five bullets at once, half as often as the pistol, given by the shotgun bonus
+    pub const SHOTGUN: Self = WeaponStats {
+        projectile_speed: 700.0,
+        fire_rate: Self::PISTOL.fire_rate / 0.5,
+        max_amo: 10,
+        is_reloadable: false,
+        range: 700.0,
+        shot: Shot::Spread {
+            bullets: 5,
+            angle: 0.17,
+        },
+    };
+
+    /// Finds its targets by itself, given by the boomerang bonus
+    pub const BOOMERANG: Self = WeaponStats {
+        projectile_speed: 900.0,
+        fire_rate: 0.6,
+        max_amo: 4,
+        is_reloadable: false,
+        range: 700.0,
+        shot: Shot::Boomerang { max_hits: 5 },
     };
 
     /// Slow projectiles and a few shots per reload. Held by the zombies with a gun.
@@ -64,7 +103,7 @@ impl WeaponStats {
         max_amo: 3,
         is_reloadable: true,
         range: 500.0,
-        blast: None,
+        shot: Shot::Bullet,
     };
 }
 
@@ -216,6 +255,19 @@ mod tests {
         assert!(!weapon.try_fire(0.01));
         weapon.release_trigger(0.3);
         assert!(weapon.try_fire(0.01));
+    }
+
+    #[test]
+    fn shotgun_fires_10_times_half_as_often_as_the_pistol_test() {
+        let mut shotgun = Weapon::loaded(WeaponStats::SHOTGUN);
+        assert!(shotgun.try_fire(0.01));
+        assert!(!shotgun.try_fire(WeaponStats::PISTOL.fire_rate * 1.9));
+        assert!(shotgun.try_fire(WeaponStats::PISTOL.fire_rate * 0.2));
+
+        for _ in 0..8 {
+            assert!(shotgun.try_fire(1.0));
+        }
+        assert!(!shotgun.try_fire(1.0));
     }
 
     #[test]

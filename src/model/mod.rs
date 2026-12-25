@@ -37,6 +37,7 @@ pub struct ModelAssets {
     ennemy_projectile: Handle<StandardMaterial>,
     rocket: Handle<StandardMaterial>,
     warhead: Handle<StandardMaterial>,
+    boomerang: Handle<StandardMaterial>,
 }
 
 impl FromWorld for ModelAssets {
@@ -61,6 +62,7 @@ impl FromWorld for ModelAssets {
             ennemy_projectile: materials.add(glowing(LinearRgba::rgb(12.0, 0.6, 0.3))),
             rocket: materials.add(matte(Color::srgb(0.75, 0.77, 0.80))),
             warhead: materials.add(matte(Color::srgb(0.85, 0.10, 0.08))),
+            boomerang: materials.add(glowing(LinearRgba::rgb(0.3, 3.0, 1.4))),
         }
     }
 }

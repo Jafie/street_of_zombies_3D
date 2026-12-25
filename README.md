@@ -40,6 +40,11 @@ Step on the weapons floating over the ground to pick them up. A new one replaces
 - The golden **machine gun** lasts 10 seconds.
 - The blue **bazooka** has 3 rockets, and cannot be reloaded. A rocket that hits a zombie explodes, and
   hurts all the zombies around, but not you.
+- The orange **shotgun** has 10 shots. Each fires 5 bullets at once, in different directions, half as
+  often as the normal gun.
+- The green **boomerang** can be thrown 4 times. It flies to the nearest zombie by itself, then bounces
+  from one to the next, up to 5 hits. It prefers zombies it has not hit yet, and disappears when nobody
+  is left but the last one it hit.
 
 ## Build
 

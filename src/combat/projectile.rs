@@ -2,7 +2,9 @@
 
 use bevy::prelude::*;
 
+use crate::combat::boomerang::spawn_boomerang;
 use crate::combat::explosion::{spawn_explosion, Blast};
+use crate::combat::weapon::Shot;
 use crate::combat::{Faction, Health, Hit, Weapon, WeaponStats};
 use crate::game::{despawn_on_restart, is_outside_arena, GameSet};
 use crate::math::{facing_rotation, ground_to_world, world_to_ground};
@@ -49,8 +51,8 @@ impl Projectile {
     }
 }
 
-/// Pull the trigger of a weapon for this frame. When it fires, launch a projectile of the
-/// shooter's side from `position` towards `direction`.
+/// Pull the trigger of a weapon for this frame. When it fires, launch its shot from
+/// `position` towards `direction`, on the shooter's side.
 pub fn fire_weapon(
     commands: &mut Commands,
     models: &ModelAssets,
@@ -60,16 +62,34 @@ pub fn fire_weapon(
     position: Vec2,
     direction: Vec2,
 ) {
-    if weapon.try_fire(delta_secs) {
-        spawn_projectile(
-            commands,
-            models,
-            weapon.stats(),
-            faction,
-            position,
-            direction,
-        );
+    if !weapon.try_fire(delta_secs) {
+        return;
     }
+    let stats = weapon.stats();
+
+    match stats.shot {
+        Shot::Bullet | Shot::Rocket(_) => {
+            spawn_projectile(commands, models, stats, faction, position, direction);
+        }
+        Shot::Spread { bullets, angle } => {
+            for direction in spread(direction, bullets, angle) {
+                spawn_projectile(commands, models, stats, faction, position, direction);
+            }
+        }
+        Shot::Boomerang { max_hits } => {
+            spawn_boomerang(
+                commands, models, stats, max_hits, faction, position, direction,
+            );
+        }
+    }
+}
+
+/// The directions of several bullets fired at once, `angle` apart and centered on `direction`
+fn spread(direction: Vec2, bullets: u32, angle: f32) -> impl Iterator<Item = Vec2> {
+    let middle = (bullets as f32 - 1.) / 2.;
+
+    (0..bullets)
+        .map(move |bullet| Vec2::from_angle((bullet as f32 - middle) * angle).rotate(direction))
 }
 
 fn spawn_projectile(
@@ -80,12 +100,17 @@ fn spawn_projectile(
     position: Vec2,
     direction: Vec2,
 ) {
+    let blast = match stats.shot {
+        Shot::Rocket(blast) => Some(blast),
+        _ => None,
+    };
+
     commands
         .spawn((
             Transform::from_translation(ground_to_world(position, PROJECTILE_HEIGHT))
                 .with_rotation(facing_rotation(direction)),
             Visibility::default(),
-            Projectile::new(position, stats.range, stats.blast),
+            Projectile::new(position, stats.range, blast),
             Movement::new(stats.projectile_speed, direction),
             PROJECTILE_HITBOX,
             faction,
@@ -93,7 +118,7 @@ fn spawn_projectile(
         ))
         .with_children(|projectile| {
             match faction {
-                _ if stats.blast.is_some() => models.spawn_rocket(projectile),
+                _ if blast.is_some() => models.spawn_rocket(projectile),
                 Faction::Player => {
                     projectile.spawn(models.player_projectile());
                 }
@@ -186,6 +211,17 @@ mod tests {
         let projectile = Projectile::new(Vec2::new(-400., 0.), 500., None);
 
         assert!(projectile.is_spent(Vec2::new(200., 0.), Vec2::X));
+    }
+
+    #[test]
+    fn spread_is_centered_on_the_aim() {
+        let directions: Vec<Vec2> = spread(Vec2::Y, 5, 0.2).collect();
+
+        assert_eq!(directions.len(), 5);
+        assert!(directions[2].distance(Vec2::Y) < 1e-5);
+        for pair in directions.windows(2) {
+            assert!((pair[0].angle_to(pair[1]) - 0.2).abs() < 1e-5);
+        }
     }
 
     #[test]

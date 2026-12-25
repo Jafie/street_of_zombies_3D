@@ -17,7 +17,8 @@ pub fn plugin(app: &mut App) {
             .in_set(GameSet::Collision)
             // What was just shot dead does not bite
             .after(super::projectile::projectile_hit_system)
-            .after(super::explosion::explosion_hit_system),
+            .after(super::explosion::explosion_hit_system)
+            .after(super::boomerang::boomerang_hit_system),
     );
 }
 
