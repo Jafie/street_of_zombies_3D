@@ -31,9 +31,10 @@ game then fills the screen, held sideways, and is played with both thumbs:
 
 | Touch | Action |
 | --- | --- |
-| The stick, on the left | Move |
-| Anywhere else | Aim and fire at this point, until you lift your finger |
-| Tap | Start the game, restart after game over |
+| Left stick | Move |
+| Right stick | Fire in the direction in which you push it, until you lift your thumb |
+| Controls at the top right | Mute, volume |
+| Tap anywhere | Start the game, restart after game over |
 
 It is paused while you hold the screen upright. Safari on iPhone keeps its own bars around the game:
 to hide them, add the page to the home screen.

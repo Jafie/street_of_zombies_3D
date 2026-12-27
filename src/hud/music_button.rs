@@ -1,12 +1,12 @@
-//! The button that cuts the sound, music and cries, in the bottom right corner of the window. It is
-//! there on every screen, title screen included.
+//! The button that cuts the sound, music and cries, next to the volume bar. It is there on every
+//! screen, title screen included.
 
 use bevy::input::keyboard::Key;
 use bevy::prelude::*;
 
 use super::{
-    keep_press_from_game, text_font, volume_bar, ACCENT_COLOR, SOUND_CONTROL_BACKGROUND_COLOR,
-    SOUND_CONTROL_HEIGHT, SOUND_CONTROL_MARGIN, SOUND_CONTROL_Z_INDEX, SOUND_OFF_COLOR,
+    keep_press_from_game, sound_control_node, text_font, volume_bar, ACCENT_COLOR,
+    SOUND_CONTROL_BACKGROUND_COLOR, SOUND_CONTROL_MARGIN, SOUND_CONTROL_Z_INDEX, SOUND_OFF_COLOR,
     SOUND_ON_COLOR,
 };
 use crate::game::{GameAssets, GameSet};
@@ -58,18 +58,13 @@ fn spawn_music_button_system(mut commands: Commands, assets: Res<GameAssets>, de
     commands
         .spawn((
             Node {
-                position_type: PositionType::Absolute,
-                // On the left of the volume bar
-                right: Val::Px(2.0 * SOUND_CONTROL_MARGIN + volume_bar::PANEL_WIDTH),
-                bottom: Val::Px(SOUND_CONTROL_MARGIN),
-                height: Val::Px(SOUND_CONTROL_HEIGHT),
                 padding: UiRect::horizontal(Val::Px(10.0)),
-                border: UiRect::all(Val::Px(2.0)),
-                border_radius: BorderRadius::all(Val::Px(6.0)),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
                 column_gap: Val::Px(10.0),
-                ..Default::default()
+                // On the left of the volume bar
+                ..sound_control_node(
+                    *device,
+                    2.0 * SOUND_CONTROL_MARGIN + volume_bar::PANEL_WIDTH,
+                )
             },
             BackgroundColor(SOUND_CONTROL_BACKGROUND_COLOR),
             BorderColor::all(ACCENT_COLOR),

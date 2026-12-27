@@ -34,8 +34,7 @@ const COMPUTER_CONTROLS: &[(&str, &str)] = &[
     ("M", "SOUND ON / OFF"),
 ];
 /// The same in a mobile browser
-const MOBILE_CONTROLS: &[(&str, &str)] =
-    &[("STICK", "MOVE"), ("TOUCH", "AIM AND FIRE, ANYWHERE ELSE")];
+const MOBILE_CONTROLS: &[(&str, &str)] = &[("LEFT STICK", "MOVE"), ("RIGHT STICK", "AIM AND FIRE")];
 
 pub fn plugin(app: &mut App) {
     app.add_systems(Startup, spawn_title_screen_system)

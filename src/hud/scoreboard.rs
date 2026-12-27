@@ -13,7 +13,7 @@ use crate::player::Player;
 use crate::progression::{Difficulty, Score, DIFFICULTY_LEVELS};
 
 /// Height of the bar at the top of the window
-const TOP_BAND_HEIGHT: f32 = 43.0;
+pub(super) const TOP_BAND_HEIGHT: f32 = 43.0;
 /// Height of the band at the bottom of the window in which the bonus is centered
 const BOTTOM_BAND_HEIGHT: f32 = 64.0;
 const BAR_SIDE_PADDING: f32 = 20.0;

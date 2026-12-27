@@ -1,12 +1,12 @@
 //! Control of the player: ZQSD to move, the mouse to aim, its left button to fire. In a mobile browser,
-//! the fingers do it all.
+//! a stick to move and another one to fire: see `touch.rs`.
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 use crate::combat::{fire_weapon, Aim, Faction, Weapon, PROJECTILE_HEIGHT};
 use crate::game::{GameSet, GameState};
-use crate::math::world_to_ground;
+use crate::math::{ground_to_world, world_to_ground};
 use crate::mobile::Device;
 use crate::model::ModelAssets;
 use crate::physics::Movement;
@@ -24,9 +24,11 @@ const MOVE_KEYS: [(KeyCode, Vec2); 4] = [
     (KeyCode::KeyD, Vec2::X),
 ];
 pub const FIRE_BUTTON: MouseButton = MouseButton::Left;
-/// Closer than this to the player, the cursor or the finger does not change the aim: it would spin
-/// around
+/// Closer than this to the player, the cursor does not change the aim: it would spin around
 const MINIMUM_AIM_DISTANCE: f32 = 5.0;
+/// How far from the player the fire stick aims, in pixels of the window. Any distance gives the same
+/// direction.
+const STICK_AIM_DISTANCE: f32 = 50.0;
 
 pub(super) fn plugin(app: &mut App) {
     app.init_resource::<TouchControls>().add_systems(
@@ -44,8 +46,8 @@ pub(super) fn plugin(app: &mut App) {
     );
 }
 
-/// Aim at the finger which fires, or else at the mouse cursor. Without any of them in the window, keep
-/// the last aim.
+/// Aim where the fire stick is pushed, or else at the mouse cursor. Without any of them, keep the last
+/// aim.
 fn aim_input_system(
     touch_controls: Res<TouchControls>,
     window: Query<&Window, With<PrimaryWindow>>,
@@ -58,14 +60,36 @@ fn aim_input_system(
         return;
     };
 
-    let direction = touch_controls
-        .aim_position()
-        .or(window.cursor_position())
-        .and_then(|cursor| camera.viewport_to_world(camera_transform, cursor).ok())
-        .and_then(|ray| aim_direction(ray, world_to_ground(transform.translation)));
+    let player_position = world_to_ground(transform.translation);
+
+    let target = match touch_controls.fire_direction() {
+        Some(direction) => stick_target(camera, camera_transform, player_position, direction),
+        None => window.cursor_position(),
+    };
+    let direction = target
+        .and_then(|target| camera.viewport_to_world(camera_transform, target).ok())
+        .and_then(|ray| aim_direction(ray, player_position));
     if let Some(direction) = direction {
         aim.0 = direction;
     }
+}
+
+/// The point of the window at which the fire stick aims: next to the player, in the direction in which
+/// it is pushed on the screen.
+///
+/// The camera looks at the ground from the side, so the same direction on the ground looks a little
+/// different. The bullets shall go where the thumb shows.
+fn stick_target(
+    camera: &Camera,
+    camera_transform: &GlobalTransform,
+    player_position: Vec2,
+    direction: Vec2,
+) -> Option<Vec2> {
+    let gun = ground_to_world(player_position, PROJECTILE_HEIGHT);
+    let gun = camera.world_to_viewport(camera_transform, gun).ok()?;
+
+    // In the window, y goes down
+    Some(gun + Vec2::new(direction.x, -direction.y) * STICK_AIM_DISTANCE)
 }
 
 /// The direction from the player to what the cursor points at, of length 1.
@@ -84,10 +108,10 @@ fn aim_direction(cursor_ray: Ray3d, player_position: Vec2) -> Option<Vec2> {
     (to_target.length() > MINIMUM_AIM_DISTANCE).then(|| to_target.normalize())
 }
 
-/// Fire while the left mouse button is held, or a finger is on the screen, reload while it is released
-/// (except the weapons that cannot be).
+/// Fire while the left mouse button or the fire stick is held, reload while it is released (except the
+/// weapons that cannot be).
 ///
-/// Weapons start empty, so reloading on release is what makes the first shot possible.
+/// Weapons start empty, so reloading on release is what makes the first shot of the mouse possible.
 fn fire_input_system(
     mut commands: Commands,
     models: Res<ModelAssets>,
@@ -100,7 +124,14 @@ fn fire_input_system(
         return;
     };
 
-    if mouse_input.pressed(FIRE_BUTTON) || touch_controls.aim_position().is_some() {
+    let is_stick_held = touch_controls.fire_direction().is_some();
+    // Nobody lifts their thumb to reload: it can stay on the stick for a whole game, from the tap which
+    // starts it
+    if is_stick_held && weapon.amo() == 0 {
+        weapon.reload();
+    }
+
+    if mouse_input.pressed(FIRE_BUTTON) || is_stick_held {
         fire_weapon(
             &mut commands,
             &models,
@@ -144,8 +175,9 @@ fn direction_from_keys(keyboard_input: &ButtonInput<KeyCode>) -> Option<Vec2> {
 
 #[cfg(test)]
 mod tests {
+    use bevy::camera::{CameraProjection, RenderTargetInfo};
+
     use super::*;
-    use crate::math::ground_to_world;
 
     fn direction_with(keys: &[KeyCode]) -> Option<Vec2> {
         let mut keyboard_input = ButtonInput::default();
@@ -203,6 +235,50 @@ mod tests {
             for distance in [20., 200.] {
                 let aim = aim_at(player + direction * distance, player).unwrap();
                 assert!(aim.distance(direction) < 1e-3, "{aim} for {direction}");
+            }
+        }
+    }
+
+    #[test]
+    fn bullets_go_where_the_stick_is_pushed_on_the_screen() {
+        const SCREEN: UVec2 = UVec2::new(844, 390);
+        let projection = PerspectiveProjection {
+            aspect_ratio: SCREEN.x as f32 / SCREEN.y as f32,
+            ..Default::default()
+        };
+        let mut camera = Camera::default();
+        camera.computed.clip_from_view = projection.get_clip_from_view();
+        camera.computed.target_info = Some(RenderTargetInfo {
+            physical_size: SCREEN,
+            scale_factor: 1.,
+        });
+        let camera_transform = GlobalTransform::from(
+            Transform::from_xyz(0., 500., 480.).looking_at(Vec3::ZERO, Vec3::Y),
+        );
+        // In the middle of the screen, and away from it like next to the borders of the arena
+        for player in [Vec2::ZERO, Vec2::new(-250., 120.)] {
+            let on_screen = |position| {
+                camera
+                    .world_to_viewport(
+                        &camera_transform,
+                        ground_to_world(position, PROJECTILE_HEIGHT),
+                    )
+                    .unwrap()
+            };
+
+            for push in [
+                Vec2::X,
+                Vec2::NEG_Y,
+                Vec2::new(0.6, 0.8),
+                Vec2::new(-0.8, 0.6),
+            ] {
+                let target = stick_target(&camera, &camera_transform, player, push).unwrap();
+                let ray = camera.viewport_to_world(&camera_transform, target).unwrap();
+                let aim = aim_direction(ray, player).unwrap();
+
+                let flight = on_screen(player + aim * 100.) - on_screen(player);
+                let flight = Vec2::new(flight.x, -flight.y).normalize();
+                assert!(flight.distance(push) < 1e-2, "{flight} for {push}");
             }
         }
     }

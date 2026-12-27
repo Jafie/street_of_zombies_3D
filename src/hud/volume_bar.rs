@@ -1,5 +1,5 @@
-//! The volume of the game: a speaker and a bar to drag with the mouse, in the bottom right corner of
-//! the window. Like the mute button next to it, it is there on every screen.
+//! The volume of the game: a speaker and a bar to drag with the mouse or the finger. Like the mute
+//! button next to it, it is there on every screen.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
@@ -7,10 +7,11 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::ui::UiGlobalTransform;
 
 use super::{
-    keep_press_from_game, ACCENT_COLOR, SOUND_CONTROL_BACKGROUND_COLOR, SOUND_CONTROL_HEIGHT,
+    keep_press_from_game, sound_control_node, ACCENT_COLOR, SOUND_CONTROL_BACKGROUND_COLOR,
     SOUND_CONTROL_MARGIN, SOUND_CONTROL_Z_INDEX, SOUND_OFF_COLOR, SOUND_ON_COLOR,
 };
 use crate::game::GameSet;
+use crate::mobile::Device;
 use crate::volume::{GameVolume, SoundSwitch};
 
 /// Fixed, so the mute button can be placed next to it
@@ -51,21 +52,17 @@ struct FilledBar;
 #[derive(Component)]
 struct TintedPart;
 
-fn spawn_volume_bar_system(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
+fn spawn_volume_bar_system(
+    mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
+    device: Res<Device>,
+) {
     commands
         .spawn((
             Node {
-                position_type: PositionType::Absolute,
-                right: Val::Px(SOUND_CONTROL_MARGIN),
-                bottom: Val::Px(SOUND_CONTROL_MARGIN),
                 width: Val::Px(PANEL_WIDTH),
-                height: Val::Px(SOUND_CONTROL_HEIGHT),
-                border: UiRect::all(Val::Px(2.0)),
-                border_radius: BorderRadius::all(Val::Px(6.0)),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
                 column_gap: Val::Px(8.0),
-                ..Default::default()
+                ..sound_control_node(*device, SOUND_CONTROL_MARGIN)
             },
             BackgroundColor(SOUND_CONTROL_BACKGROUND_COLOR),
             BorderColor::all(ACCENT_COLOR),

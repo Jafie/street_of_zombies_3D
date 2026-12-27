@@ -20,7 +20,7 @@ use crate::math::{ground_to_world, world_to_ground};
 use crate::mobile::Device;
 use crate::model::{ModelAssets, PlayerLook};
 use crate::physics::{Body, Hitbox, Movement, Obstacles};
-use crate::player::{Player, Transformation, FIRE_BUTTON, STICK_CENTER, STICK_RADIUS};
+use crate::player::{Player, Stick, Transformation, FIRE_BUTTON, STICK_CENTER, STICK_RADIUS};
 use crate::progression::{PointValue, Score};
 use crate::voices;
 use crate::volume::{self, GameVolume, SoundSwitch};
@@ -34,8 +34,8 @@ const TRANSFORMATION_FRAMES: usize = 4 * FRAMES_PER_SECOND + 15;
 const PHONE_SCREEN: Vec2 = Vec2::new(1200., 600.);
 const LEFT_THUMB: u64 = 1;
 const RIGHT_THUMB: u64 = 2;
-/// A point of the screen far from the stick
-const AWAY_FROM_STICK: Vec2 = Vec2::new(900., 200.);
+/// A point of the screen far from both sticks
+const AWAY_FROM_STICKS: Vec2 = Vec2::new(600., 200.);
 
 /// The game on its title screen, on a map without any obstacle: most of the tests are about something
 /// else
@@ -114,15 +114,21 @@ fn touch(app: &mut App, id: u64, phase: TouchPhase, position: Vec2) {
 
 /// Tap the screen, then let the state it may change settle
 fn tap_screen(app: &mut App) {
-    touch(app, RIGHT_THUMB, TouchPhase::Started, AWAY_FROM_STICK);
-    touch(app, RIGHT_THUMB, TouchPhase::Ended, AWAY_FROM_STICK);
+    touch(app, RIGHT_THUMB, TouchPhase::Started, AWAY_FROM_STICKS);
+    touch(app, RIGHT_THUMB, TouchPhase::Ended, AWAY_FROM_STICKS);
     run(app, 1);
 }
 
-/// The point of the screen of the phone where the stick is pushed to its edge
-fn on_stick(direction: Vec2) -> Vec2 {
-    let from_corner = STICK_CENTER + direction * STICK_RADIUS;
-    Vec2::new(from_corner.x, PHONE_SCREEN.y - from_corner.y)
+/// The point of the screen of the phone where a stick is pushed to its edge
+fn on(stick: Stick, direction: Vec2) -> Vec2 {
+    let center = Vec2::new(
+        match stick {
+            Stick::Move => STICK_CENTER.x,
+            Stick::Fire => PHONE_SCREEN.x - STICK_CENTER.x,
+        },
+        PHONE_SCREEN.y - STICK_CENTER.y,
+    );
+    center + Vec2::new(direction.x, -direction.y) * STICK_RADIUS
 }
 
 fn projectile_count(app: &mut App) -> usize {
@@ -1232,19 +1238,48 @@ fn game_on_a_phone_is_played_with_two_thumbs() {
     let start = position_of(&app, player);
     assert_eq!(projectile_count(&mut app), 0, "the first tap does not fire");
 
-    touch(&mut app, LEFT_THUMB, TouchPhase::Started, on_stick(Vec2::X));
+    touch(
+        &mut app,
+        LEFT_THUMB,
+        TouchPhase::Started,
+        on(Stick::Move, Vec2::X),
+    );
     run(&mut app, 10);
     let moved = position_of(&app, player) - start;
     assert!(moved.x > 40. && moved.y.abs() < 0.1, "{moved}");
-    assert_eq!(projectile_count(&mut app), 0, "the stick does not fire");
+    assert_eq!(
+        projectile_count(&mut app),
+        0,
+        "the left stick does not fire"
+    );
 
-    touch(&mut app, RIGHT_THUMB, TouchPhase::Started, AWAY_FROM_STICK);
+    let on_fire_stick = on(Stick::Fire, Vec2::Y);
+    touch(&mut app, RIGHT_THUMB, TouchPhase::Started, on_fire_stick);
     assert!(projectile_count(&mut app) > 0);
+    touch(&mut app, RIGHT_THUMB, TouchPhase::Ended, on_fire_stick);
+    // Longer than a projectile lives
+    run(&mut app, 2 * FRAMES_PER_SECOND);
+    assert_eq!(projectile_count(&mut app), 0, "the fire stops");
+
+    tap_screen(&mut app);
+    assert_eq!(projectile_count(&mut app), 0, "only the stick fires");
 
     touch(&mut app, LEFT_THUMB, TouchPhase::Ended, Vec2::ZERO);
     let stop = position_of(&app, player);
     run(&mut app, 10);
     assert_eq!(position_of(&app, player), stop);
+}
+
+#[test]
+fn thumb_which_starts_the_game_already_holds_the_stick() {
+    let mut app = loaded_game_on_a_phone();
+
+    let on_fire_stick = on(Stick::Fire, Vec2::Y);
+    touch(&mut app, RIGHT_THUMB, TouchPhase::Started, on_fire_stick);
+    run(&mut app, FRAMES_PER_SECOND);
+
+    assert_eq!(state(&app), GameState::Playing);
+    assert!(projectile_count(&mut app) > 0);
 }
 
 #[test]
@@ -1267,7 +1302,12 @@ fn game_on_a_phone_is_paused_while_it_is_upright() {
     let mut app = loaded_game_on_a_phone();
     tap_screen(&mut app);
     let player = player(&mut app);
-    touch(&mut app, LEFT_THUMB, TouchPhase::Started, on_stick(Vec2::X));
+    touch(
+        &mut app,
+        LEFT_THUMB,
+        TouchPhase::Started,
+        on(Stick::Move, Vec2::X),
+    );
     let turn_phone = |app: &mut App, screen: Vec2| {
         let world = app.world_mut();
         let mut window = world.query::<&mut Window>().single_mut(world).unwrap();
