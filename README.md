@@ -24,6 +24,22 @@ The migration from 2D to 3D was done with the assistance of Claude Code.
 | M, or click on the icon | Sound on / off |
 | Drag the bar in the bottom right corner | Volume |
 
+### On a phone or a tablet
+
+The [web version](https://jafie.github.io/street_of_zombies_3D/) recognizes the mobile browsers. The
+game then fills the screen, held sideways, and is played with both thumbs:
+
+| Touch | Action |
+| --- | --- |
+| The stick, on the left | Move |
+| Anywhere else | Aim and fire at this point, until you lift your finger |
+| Tap | Start the game, restart after game over |
+
+It is paused while you hold the screen upright. Safari on iPhone keeps its own bars around the game:
+to hide them, add the page to the home screen.
+
+### The rules
+
 Your hair (blonde, brown, black or red) and your shirt (black, white, green, red or yellow) change at
 random from one game to the next.
 
@@ -129,6 +145,7 @@ The code keeps the organization of the 2D game: one Bevy plugin per feature, sys
 | `src/physics`, `src/math.rs` | Movement, hitboxes, obstacles, ground / world conversions |
 | `src/model`, `src/animation.rs`, `src/camera.rs` | The characters in 3D, the view |
 | `src/scenery` | The city: one file per district, its lights, its shaders |
+| `index.html`, `src/mobile.rs`, `src/player/touch.rs` | The page of the web version, and what changes on a phone |
 | `src/hud`, `src/soundtrack`, `src/voices.rs`, `src/volume.rs` | Text over the game, layered music, cries of the characters and sounds of the transformation, volume |
 
 ## Credits

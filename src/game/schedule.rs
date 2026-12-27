@@ -9,7 +9,7 @@ use bevy::prelude::*;
 /// the next one starts: an entity despawned in `Behavior` is already gone in `Collision`.
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum GameSet {
-    /// Read the keyboard and the mouse: player movement, aim, fire and restart
+    /// Read the keyboard, the mouse and the fingers: player movement, aim, fire and restart
     Input,
     /// Move every entity that has a `Movement`
     Movement,

@@ -45,12 +45,14 @@ fn spawn_cursor_system(mut commands: Commands) {
 /// Center the dot on the mouse, and hide it while the mouse is out of the window
 fn follow_mouse_system(
     window: Query<&Window, With<PrimaryWindow>>,
+    ui_scale: Res<UiScale>,
     dot: Single<(&mut Node, &mut Visibility), With<CursorDot>>,
 ) {
     let (mut node, mut visibility) = dot.into_inner();
     let mouse_position = window.single().ok().and_then(Window::cursor_position);
 
     if let Some(position) = mouse_position {
+        let position = position / ui_scale.0;
         node.left = Val::Px(position.x - DOT_SIZE / 2.0);
         node.top = Val::Px(position.y - DOT_SIZE / 2.0);
     }
@@ -70,6 +72,7 @@ mod tests {
     /// The dot, with the mouse at a position of a 200 x 100 window
     fn dot_with_mouse_at(position: Option<Vec2>) -> (Node, Visibility) {
         let mut world = World::new();
+        world.init_resource::<UiScale>();
         let mut window = Window {
             resolution: (200, 100).into(),
             ..Default::default()

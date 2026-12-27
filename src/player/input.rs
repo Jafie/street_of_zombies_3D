@@ -1,4 +1,5 @@
-//! Control of the player: ZQSD to move, the mouse to aim, its left button to fire.
+//! Control of the player: ZQSD to move, the mouse to aim, its left button to fire. In a mobile browser,
+//! the fingers do it all.
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
@@ -6,8 +7,10 @@ use bevy::window::PrimaryWindow;
 use crate::combat::{fire_weapon, Aim, Faction, Weapon, PROJECTILE_HEIGHT};
 use crate::game::{GameSet, GameState};
 use crate::math::world_to_ground;
+use crate::mobile::Device;
 use crate::model::ModelAssets;
 use crate::physics::Movement;
+use crate::player::touch::{read_touches_system, TouchControls};
 use crate::player::Player;
 
 /// The keys that move the player, and where to.
@@ -21,22 +24,30 @@ const MOVE_KEYS: [(KeyCode, Vec2); 4] = [
     (KeyCode::KeyD, Vec2::X),
 ];
 pub const FIRE_BUTTON: MouseButton = MouseButton::Left;
-/// Closer than this to the player, the cursor does not change the aim: it would spin around
+/// Closer than this to the player, the cursor or the finger does not change the aim: it would spin
+/// around
 const MINIMUM_AIM_DISTANCE: f32 = 5.0;
 
 pub(super) fn plugin(app: &mut App) {
-    app.add_systems(
+    app.init_resource::<TouchControls>().add_systems(
         Update,
         // Aim first: a shot leaves towards the current position of the cursor
-        (aim_input_system, fire_input_system, movement_input_system)
+        (
+            read_touches_system.run_if(resource_equals(Device::Mobile)),
+            aim_input_system,
+            fire_input_system,
+            movement_input_system,
+        )
             .chain()
             .in_set(GameSet::Input)
             .run_if(in_state(GameState::Playing)),
     );
 }
 
-/// Aim at the mouse cursor. While it is out of the window, keep the last aim.
+/// Aim at the finger which fires, or else at the mouse cursor. Without any of them in the window, keep
+/// the last aim.
 fn aim_input_system(
+    touch_controls: Res<TouchControls>,
     window: Query<&Window, With<PrimaryWindow>>,
     camera: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
     mut player: Query<(&Transform, &mut Aim), With<Player>>,
@@ -47,8 +58,9 @@ fn aim_input_system(
         return;
     };
 
-    let direction = window
-        .cursor_position()
+    let direction = touch_controls
+        .aim_position()
+        .or(window.cursor_position())
         .and_then(|cursor| camera.viewport_to_world(camera_transform, cursor).ok())
         .and_then(|ray| aim_direction(ray, world_to_ground(transform.translation)));
     if let Some(direction) = direction {
@@ -72,8 +84,8 @@ fn aim_direction(cursor_ray: Ray3d, player_position: Vec2) -> Option<Vec2> {
     (to_target.length() > MINIMUM_AIM_DISTANCE).then(|| to_target.normalize())
 }
 
-/// Fire while the left mouse button is held, reload while it is released (except the
-/// weapons that cannot be).
+/// Fire while the left mouse button is held, or a finger is on the screen, reload while it is released
+/// (except the weapons that cannot be).
 ///
 /// Weapons start empty, so reloading on release is what makes the first shot possible.
 fn fire_input_system(
@@ -81,13 +93,14 @@ fn fire_input_system(
     models: Res<ModelAssets>,
     time: Res<Time>,
     mouse_input: Res<ButtonInput<MouseButton>>,
+    touch_controls: Res<TouchControls>,
     mut player: Query<(&Transform, &Aim, &Faction, &mut Weapon), With<Player>>,
 ) {
     let Ok((transform, aim, faction, mut weapon)) = player.single_mut() else {
         return;
     };
 
-    if mouse_input.pressed(FIRE_BUTTON) {
+    if mouse_input.pressed(FIRE_BUTTON) || touch_controls.aim_position().is_some() {
         fire_weapon(
             &mut commands,
             &models,
@@ -102,16 +115,17 @@ fn fire_input_system(
     }
 }
 
-/// Move the player along the pressed keys, and stop when there is none
+/// Move the player along the pressed keys or the stick, and stop when there is none
 fn movement_input_system(
     keyboard_input: Res<ButtonInput<KeyCode>>,
+    touch_controls: Res<TouchControls>,
     mut player: Query<&mut Movement, With<Player>>,
 ) {
     let Ok(mut movement) = player.single_mut() else {
         return;
     };
 
-    match direction_from_keys(&keyboard_input) {
+    match direction_from_keys(&keyboard_input).or(touch_controls.move_direction()) {
         Some(direction) => movement.start_moving(direction),
         None => movement.stop(),
     }

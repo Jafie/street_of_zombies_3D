@@ -139,28 +139,36 @@ fn spawn_bar(grip: &mut ChildSpawnerCommands) {
 
 fn set_volume_on_press(
     press: On<PointerPress>,
+    ui_scale: Res<UiScale>,
     grips: Query<(&ComputedNode, &UiGlobalTransform)>,
     volume: ResMut<GameVolume>,
     sound: ResMut<SoundSwitch>,
 ) {
     if press.button == PointerButton::Primary {
-        set_volume_from_pointer(press.entity, press.pointer.position, grips, volume, sound);
+        let position = press.pointer.position / ui_scale.0;
+        set_volume_from_pointer(press.entity, position, grips, volume, sound);
     }
 }
 
 /// The drag goes on when the mouse leaves the bar, until the button is released
 fn set_volume_on_drag(
     drag: On<PointerDrag>,
+    ui_scale: Res<UiScale>,
     grips: Query<(&ComputedNode, &UiGlobalTransform)>,
     volume: ResMut<GameVolume>,
     sound: ResMut<SoundSwitch>,
 ) {
     if drag.button == PointerButton::Primary {
-        set_volume_from_pointer(drag.entity, drag.pointer.position, grips, volume, sound);
+        let position = drag.pointer.position / ui_scale.0;
+        set_volume_from_pointer(drag.entity, position, grips, volume, sound);
     }
 }
 
 /// Move the handle under the pointer. Choosing a volume also turns the sound back on.
+///
+/// # Arguments
+///
+/// * `pointer_position` - In pixels of the HUD
 fn set_volume_from_pointer(
     grip: Entity,
     pointer_position: Vec2,
@@ -171,7 +179,7 @@ fn set_volume_from_pointer(
     let Ok((node, transform)) = grips.get(grip) else {
         return;
     };
-    // The layout is in physical pixels, the pointer in logical ones
+    // The layout is in physical pixels
     let position = pointer_position / node.inverse_scale_factor;
     if let Some(position) = node.normalize_point(*transform, position) {
         volume.set(level_at(position.x));

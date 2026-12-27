@@ -1,9 +1,10 @@
-//! The front page shown when the game is launched, until space is pressed.
+//! The front page shown when the game is launched, until the first game starts.
 
 use bevy::prelude::*;
 
 use super::{text_font, ACCENT_COLOR, SCORE_COLOR, TITLE_COLOR, TITLE_SHADOW};
 use crate::game::{GameAssets, GameSet, GameState};
+use crate::mobile::Device;
 
 const TITLE_FONT_SIZE: f32 = 80.0;
 const TAGLINE_FONT_SIZE: f32 = 24.0;
@@ -24,7 +25,7 @@ const PROMPT_BLINK_PERIOD_SECS: f32 = 1.0;
 const PROMPT_SHOWN_SECS: f32 = 0.65;
 
 /// Each key and what it does
-const CONTROLS: [(&str, &str); 5] = [
+const COMPUTER_CONTROLS: &[(&str, &str)] = &[
     // The same keys, on an AZERTY and on a QWERTY keyboard
     ("ZQSD / WASD", "MOVE"),
     ("MOUSE", "AIM"),
@@ -32,6 +33,9 @@ const CONTROLS: [(&str, &str); 5] = [
     ("R", "RESTART AFTER GAME OVER"),
     ("M", "SOUND ON / OFF"),
 ];
+/// The same in a mobile browser
+const MOBILE_CONTROLS: &[(&str, &str)] =
+    &[("STICK", "MOVE"), ("TOUCH", "AIM AND FIRE, ANYWHERE ELSE")];
 
 pub fn plugin(app: &mut App) {
     app.add_systems(Startup, spawn_title_screen_system)
@@ -43,11 +47,16 @@ pub fn plugin(app: &mut App) {
         );
 }
 
-/// Marks the "press space" text
+/// Marks the text telling how to start
 #[derive(Component)]
 struct StartPrompt;
 
-fn spawn_title_screen_system(mut commands: Commands, assets: Res<GameAssets>) {
+fn spawn_title_screen_system(mut commands: Commands, assets: Res<GameAssets>, device: Res<Device>) {
+    let (controls, start_prompt) = match *device {
+        Device::Computer => (COMPUTER_CONTROLS, "PRESS SPACE TO START"),
+        Device::Mobile => (MOBILE_CONTROLS, "TAP TO START"),
+    };
+
     commands
         .spawn((
             Node {
@@ -92,7 +101,7 @@ fn spawn_title_screen_system(mut commands: Commands, assets: Res<GameAssets>) {
                 BorderColor::all(ACCENT_COLOR),
             ))
             .with_children(|panel| {
-                for (key, action) in CONTROLS {
+                for (key, action) in controls.iter().copied() {
                     panel.spawn(Node::default()).with_children(|row| {
                         row.spawn((
                             Text::new(key),
@@ -114,7 +123,7 @@ fn spawn_title_screen_system(mut commands: Commands, assets: Res<GameAssets>) {
 
             root.spawn((
                 StartPrompt,
-                Text::new("PRESS SPACE TO START"),
+                Text::new(start_prompt),
                 text_font(&assets.font, PROMPT_FONT_SIZE),
                 TextColor(PROMPT_COLOR),
             ));

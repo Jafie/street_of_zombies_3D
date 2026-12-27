@@ -10,6 +10,7 @@ use super::{
     SOUND_ON_COLOR,
 };
 use crate::game::{GameAssets, GameSet};
+use crate::mobile::Device;
 use crate::volume::SoundSwitch;
 
 /// Character typed to cut the sound. Matched on what the key types and not on its position, which
@@ -51,7 +52,9 @@ struct MusicLabel;
 #[derive(Component)]
 struct MusicSlash;
 
-fn spawn_music_button_system(mut commands: Commands, assets: Res<GameAssets>) {
+fn spawn_music_button_system(mut commands: Commands, assets: Res<GameAssets>, device: Res<Device>) {
+    let label = label_text(true, *device);
+
     commands
         .spawn((
             Node {
@@ -104,7 +107,7 @@ fn spawn_music_button_system(mut commands: Commands, assets: Res<GameAssets>) {
                 });
             button.spawn((
                 MusicLabel,
-                Text::new(label_text(true)),
+                Text::new(label),
                 text_font(&assets.font, LABEL_FONT_SIZE),
                 TextColor(LABEL_COLOR),
             ));
@@ -132,6 +135,7 @@ fn is_music_key(key: &Key) -> bool {
 
 fn update_music_button_system(
     music: Res<SoundSwitch>,
+    device: Res<Device>,
     mut icon_color: Single<&mut TextColor, With<MusicIcon>>,
     mut slash: Single<&mut Visibility, With<MusicSlash>>,
     mut label: Single<&mut Text, With<MusicLabel>>,
@@ -143,12 +147,15 @@ fn update_music_button_system(
     };
     icon_color.set_if_neq(TextColor(color));
     slash.set_if_neq(slash_visibility);
-    label.0 = label_text(music.is_on());
+    label.0 = label_text(music.is_on(), *device);
 }
 
-fn label_text(is_music_on: bool) -> String {
+fn label_text(is_music_on: bool, device: Device) -> String {
     let action = if is_music_on { "MUTE" } else { "UNMUTE" };
-    format!("PRESS {MUSIC_KEY} TO {action}")
+    match device {
+        Device::Computer => format!("PRESS {MUSIC_KEY} TO {action}"),
+        Device::Mobile => action.to_string(),
+    }
 }
 
 #[cfg(test)]
@@ -157,8 +164,14 @@ mod tests {
 
     #[test]
     fn label_tells_what_the_key_does_test() {
-        assert_eq!(label_text(true), "PRESS M TO MUTE");
-        assert_eq!(label_text(false), "PRESS M TO UNMUTE");
+        assert_eq!(label_text(true, Device::Computer), "PRESS M TO MUTE");
+        assert_eq!(label_text(false, Device::Computer), "PRESS M TO UNMUTE");
+    }
+
+    #[test]
+    fn label_names_no_key_without_a_keyboard_test() {
+        assert_eq!(label_text(true, Device::Mobile), "MUTE");
+        assert_eq!(label_text(false, Device::Mobile), "UNMUTE");
     }
 
     #[test]

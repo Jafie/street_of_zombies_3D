@@ -5,9 +5,11 @@ use std::time::Duration;
 
 use bevy::audio::{AudioSource, GlobalVolume};
 use bevy::input::keyboard::Key;
+use bevy::input::touch::{touch_screen_input_system, TouchInput, TouchPhase};
 use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 use bevy::time::TimeUpdateStrategy;
+use bevy::window::PrimaryWindow;
 
 use super::{clamp_to_arena, gameplay_plugin, GameAssets, GameState};
 use crate::bonus::{BonusDrop, BonusKind, BonusSlot};
@@ -15,9 +17,10 @@ use crate::combat::{Aim, Boomerang, Faction, Health, Hit, Projectile, Weapon, We
 use crate::ennemy::{spawn_ennemy, Ennemy, EnnemyKind};
 use crate::hud;
 use crate::math::{ground_to_world, world_to_ground};
+use crate::mobile::Device;
 use crate::model::{ModelAssets, PlayerLook};
 use crate::physics::{Body, Hitbox, Movement, Obstacles};
-use crate::player::{Player, Transformation, FIRE_BUTTON};
+use crate::player::{Player, Transformation, FIRE_BUTTON, STICK_CENTER, STICK_RADIUS};
 use crate::progression::{PointValue, Score};
 use crate::voices;
 use crate::volume::{self, GameVolume, SoundSwitch};
@@ -26,6 +29,13 @@ const FRAME: Duration = Duration::from_millis(16);
 const FRAMES_PER_SECOND: usize = 60;
 /// A little more than the time the player takes to turn into a zombie
 const TRANSFORMATION_FRAMES: usize = 4 * FRAMES_PER_SECOND + 15;
+
+/// The screen of a phone held sideways, large enough for the HUD to keep its full size
+const PHONE_SCREEN: Vec2 = Vec2::new(1200., 600.);
+const LEFT_THUMB: u64 = 1;
+const RIGHT_THUMB: u64 = 2;
+/// A point of the screen far from the stick
+const AWAY_FROM_STICK: Vec2 = Vec2::new(900., 200.);
 
 /// The game on its title screen, on a map without any obstacle: most of the tests are about something
 /// else
@@ -38,6 +48,10 @@ fn game() -> App {
 
 /// The game on its title screen. There is no `InputPlugin`: the tests press the keys themselves.
 fn game_in_the_city() -> App {
+    game_in_the_city_on(Device::Computer)
+}
+
+fn game_in_the_city_on(device: Device) -> App {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
         .init_asset::<Mesh>()
@@ -48,6 +62,8 @@ fn game_in_the_city() -> App {
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<ButtonInput<Key>>()
         .init_resource::<ButtonInput<MouseButton>>()
+        .init_resource::<Touches>()
+        .insert_resource(device)
         .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME))
         .add_plugins((gameplay_plugin, hud::plugin, voices::plugin, volume::plugin));
     app.update();
@@ -58,6 +74,60 @@ fn started_game() -> App {
     let mut app = game();
     tap(&mut app, KeyCode::Space);
     app
+}
+
+/// The game on its title screen, in the browser of a phone
+fn game_on_a_phone() -> App {
+    let mut app = game_in_the_city_on(Device::Mobile);
+    app.insert_resource(Obstacles::default())
+        .add_message::<TouchInput>()
+        .add_systems(PreUpdate, touch_screen_input_system);
+    app.world_mut().spawn((
+        Window {
+            resolution: PHONE_SCREEN.as_uvec2().into(),
+            ..Default::default()
+        },
+        PrimaryWindow,
+    ));
+    app.update();
+    app
+}
+
+/// The same once the title screen reacts to the taps
+fn loaded_game_on_a_phone() -> App {
+    let mut app = game_on_a_phone();
+    run(&mut app, FRAMES_PER_SECOND + 10);
+    app
+}
+
+/// Put a finger on the screen, slide it or lift it
+fn touch(app: &mut App, id: u64, phase: TouchPhase, position: Vec2) {
+    app.world_mut().write_message(TouchInput {
+        phase,
+        position,
+        window: Entity::PLACEHOLDER,
+        force: None,
+        id,
+    });
+    run(app, 1);
+}
+
+/// Tap the screen, then let the state it may change settle
+fn tap_screen(app: &mut App) {
+    touch(app, RIGHT_THUMB, TouchPhase::Started, AWAY_FROM_STICK);
+    touch(app, RIGHT_THUMB, TouchPhase::Ended, AWAY_FROM_STICK);
+    run(app, 1);
+}
+
+/// The point of the screen of the phone where the stick is pushed to its edge
+fn on_stick(direction: Vec2) -> Vec2 {
+    let from_corner = STICK_CENTER + direction * STICK_RADIUS;
+    Vec2::new(from_corner.x, PHONE_SCREEN.y - from_corner.y)
+}
+
+fn projectile_count(app: &mut App) -> usize {
+    let world = app.world_mut();
+    world.query::<&Projectile>().iter(world).count()
 }
 
 fn run(app: &mut App, frames: usize) {
@@ -1150,4 +1220,85 @@ fn player_does_not_walk_through_a_car() {
             .resource_mut::<ButtonInput<KeyCode>>()
             .release(key);
     }
+}
+
+#[test]
+fn game_on_a_phone_is_played_with_two_thumbs() {
+    let mut app = loaded_game_on_a_phone();
+    assert!(is_shown(&mut app, "TAP TO START"));
+    tap_screen(&mut app);
+    assert_eq!(state(&app), GameState::Playing);
+    let player = player(&mut app);
+    let start = position_of(&app, player);
+    assert_eq!(projectile_count(&mut app), 0, "the first tap does not fire");
+
+    touch(&mut app, LEFT_THUMB, TouchPhase::Started, on_stick(Vec2::X));
+    run(&mut app, 10);
+    let moved = position_of(&app, player) - start;
+    assert!(moved.x > 40. && moved.y.abs() < 0.1, "{moved}");
+    assert_eq!(projectile_count(&mut app), 0, "the stick does not fire");
+
+    touch(&mut app, RIGHT_THUMB, TouchPhase::Started, AWAY_FROM_STICK);
+    assert!(projectile_count(&mut app) > 0);
+
+    touch(&mut app, LEFT_THUMB, TouchPhase::Ended, Vec2::ZERO);
+    let stop = position_of(&app, player);
+    run(&mut app, 10);
+    assert_eq!(position_of(&app, player), stop);
+}
+
+#[test]
+fn game_on_a_phone_restarts_on_a_tap_once_the_panel_is_shown() {
+    let mut app = loaded_game_on_a_phone();
+    tap_screen(&mut app);
+    kill_the_player(&mut app);
+
+    tap_screen(&mut app);
+    assert_eq!(state(&app), GameState::GameOver, "still transforming");
+
+    run(&mut app, TRANSFORMATION_FRAMES);
+    assert!(is_shown(&mut app, "TAP TO RESTART"));
+    tap_screen(&mut app);
+    assert_eq!(state(&app), GameState::Playing);
+}
+
+#[test]
+fn game_on_a_phone_is_paused_while_it_is_upright() {
+    let mut app = loaded_game_on_a_phone();
+    tap_screen(&mut app);
+    let player = player(&mut app);
+    touch(&mut app, LEFT_THUMB, TouchPhase::Started, on_stick(Vec2::X));
+    let turn_phone = |app: &mut App, screen: Vec2| {
+        let world = app.world_mut();
+        let mut window = world.query::<&mut Window>().single_mut(world).unwrap();
+        window.resolution.set(screen.x, screen.y);
+        run(app, 2);
+    };
+
+    turn_phone(&mut app, PHONE_SCREEN.yx());
+    let paused = position_of(&app, player);
+    run(&mut app, 10);
+    assert_eq!(position_of(&app, player), paused);
+
+    turn_phone(&mut app, PHONE_SCREEN);
+    run(&mut app, 10);
+    assert_ne!(position_of(&app, player), paused);
+}
+
+#[test]
+fn touches_do_nothing_on_a_computer() {
+    let mut app = game();
+    app.add_message::<TouchInput>()
+        .add_systems(PreUpdate, touch_screen_input_system);
+
+    tap_screen(&mut app);
+    assert_eq!(state(&app), GameState::Title);
+}
+
+#[test]
+fn taps_during_the_loading_do_not_skip_the_title_screen() {
+    let mut app = game_on_a_phone();
+
+    tap_screen(&mut app);
+    assert_eq!(state(&app), GameState::Title);
 }

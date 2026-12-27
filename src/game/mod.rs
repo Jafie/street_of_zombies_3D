@@ -18,8 +18,8 @@ pub use state::{despawn_on_restart, GameState};
 use bevy::prelude::*;
 
 use crate::{
-    animation, bonus, camera, combat, ennemy, hud, model, physics, player, progression, scenery,
-    soundtrack, voices, volume, wander,
+    animation, bonus, camera, combat, ennemy, hud, mobile, model, physics, player, progression,
+    scenery, soundtrack, voices, volume, wander,
 };
 
 /// Register the whole game: the shared wiring first, then every feature.
@@ -41,6 +41,7 @@ fn gameplay_plugin(app: &mut App) {
         schedule::plugin,
         state::plugin,
         assets::plugin,
+        mobile::plugin,
         model::plugin,
     ))
     .add_plugins((

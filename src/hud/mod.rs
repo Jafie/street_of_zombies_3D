@@ -1,14 +1,16 @@
 //! What is shown over the game: the title screen, the scoreboard, the game over panel, the
-//! controls of the sound, and the mouse cursor.
+//! controls of the sound, the mouse cursor, and the stick of the mobile browsers.
 
 mod cursor;
 mod game_over;
 mod music_button;
 mod scoreboard;
+mod stick;
 mod title_screen;
 mod volume_bar;
 
 use bevy::input::InputSystems;
+use bevy::picking::pointer::PointerId;
 use bevy::picking::PickingSystems;
 use bevy::prelude::*;
 
@@ -41,6 +43,7 @@ pub fn plugin(app: &mut App) {
         game_over::plugin,
         music_button::plugin,
         volume_bar::plugin,
+        stick::plugin,
         cursor::plugin,
     ))
     // `keep_press_from_game` clears what `InputSystems` reads
@@ -48,12 +51,16 @@ pub fn plugin(app: &mut App) {
 }
 
 /// Observer of the controls to click on: pressing them does not fire. The game sees nothing until
-/// the button is pressed again, even when the mouse is dragged out of the control.
+/// the button is pressed again, even when the mouse is dragged out of the control. The same goes for a
+/// finger.
 fn keep_press_from_game(
     press: On<PointerPress>,
     mut mouse_input: ResMut<ButtonInput<MouseButton>>,
+    mut touches: ResMut<Touches>,
 ) {
-    if press.button == PointerButton::Primary {
+    if let PointerId::Touch(finger) = press.pointer.id {
+        touches.clear_just_pressed(finger);
+    } else if press.button == PointerButton::Primary {
         mouse_input.reset(FIRE_BUTTON);
     }
 }

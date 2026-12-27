@@ -2,7 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="utf-8"/>
-    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+    <!-- Without the bars of the browser once added to the home screen of a phone -->
+    <meta name="mobile-web-app-capable" content="yes"/>
+    <meta name="apple-mobile-web-app-capable" content="yes"/>
     <link rel="license" href="Credits.txt"/>
     <title>Street of Zombies 3D</title>
     <style>
@@ -27,13 +30,55 @@
         transform: translate(-50%, -50%) scale(var(--game-scale, 1));
         outline: none;
       }
+
+      #turn-screen {
+        display: none;
+      }
+      /* On a phone or a tablet, the game takes the whole screen. The page never scrolls nor zooms, and
+         a long touch selects nothing: the fingers only play. */
+      [data-mobile] body {
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
+      }
+      [data-mobile] canvas {
+        position: fixed;
+        top: 0;
+        left: 0;
+        transform: none;
+      }
+      /* The game is paused meanwhile: see src/mobile.rs */
+      @media (orientation: portrait) {
+        [data-mobile] #turn-screen {
+          position: fixed;
+          inset: 0;
+          z-index: 1;
+          margin: 0;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          background: #0b0e1a;
+          font-size: 1.4rem;
+          text-align: center;
+        }
+      }
     </style>
+    <script>
+      // The game reads this mark when it starts: see src/mobile.rs. An iPad pretends to be a Mac, but
+      // no Mac has a touch screen.
+      const isMobile =
+        /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+        (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+      document.documentElement.toggleAttribute('data-mobile', isMobile)
+    </script>
   </head>
   <body>
     <p id="status">Loading the game...</p>
+    <p id="turn-screen">Turn your screen sideways to play</p>
     <script>
       // Browsers keep audio suspended until the player interacts with the page, while the game opens
-      // its audio output at launch: remember it, and resume it on the first key press or click.
+      // its audio output at launch: remember it, and resume it on the first key press, click or touch.
       // This is a separate script because wasm.js picks up AudioContext as soon as it is imported.
       const audioContexts = []
       window.AudioContext = class extends window.AudioContext {
@@ -42,17 +87,32 @@
           audioContexts.push(this)
         }
       }
-      for (const event of ['keydown', 'pointerdown']) {
+      // A touch only counts as an interaction once the finger is lifted
+      for (const event of ['keydown', 'pointerdown', 'pointerup', 'touchend']) {
         window.addEventListener(
           event,
           () => {
             for (const context of audioContexts) {
-              if (context.state === 'suspended') context.resume()
+              // Suspended, or interrupted by a phone call on an iPhone
+              if (context.state !== 'running') context.resume()
             }
           },
           { capture: true }
         )
       }
+
+      // Hide the bars of the browser and turn the screen sideways, which is only allowed when a finger
+      // is lifted. The next touch does it again if the player left the full screen.
+      const fillScreen = async () => {
+        if (document.fullscreenElement) return
+        try {
+          await document.documentElement.requestFullscreen({ navigationUI: 'hide' })
+          await screen.orientation.lock('landscape')
+        } catch {
+          // Not every browser can: the game then fills the page
+        }
+      }
+      if (isMobile) window.addEventListener('pointerup', fillScreen, { capture: true })
     </script>
     <script type="module">
       import init from './target/wasm.js'

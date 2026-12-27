@@ -4,6 +4,7 @@ use bevy::prelude::*;
 
 use super::{format_score, text_font, ACCENT_COLOR, SCORE_COLOR, TITLE_COLOR, TITLE_SHADOW};
 use crate::game::{GameAssets, GameSet, GameState};
+use crate::mobile::Device;
 use crate::player::Transformation;
 use crate::progression::Score;
 
@@ -34,7 +35,16 @@ struct GameOverPanel;
 #[derive(Component)]
 struct FinalScoreText;
 
-fn spawn_game_over_panel_system(mut commands: Commands, assets: Res<GameAssets>) {
+fn spawn_game_over_panel_system(
+    mut commands: Commands,
+    assets: Res<GameAssets>,
+    device: Res<Device>,
+) {
+    let restart_hint = match *device {
+        Device::Computer => "PRESS R TO RESTART",
+        Device::Mobile => "TAP TO RESTART",
+    };
+
     commands
         .spawn((
             GameOverPanel,
@@ -80,7 +90,7 @@ fn spawn_game_over_panel_system(mut commands: Commands, assets: Res<GameAssets>)
                     TextColor(SCORE_COLOR),
                 ));
                 panel.spawn((
-                    Text::new("PRESS R TO RESTART"),
+                    Text::new(restart_hint),
                     text_font(&assets.font, HINT_FONT_SIZE),
                     TextColor(HINT_COLOR),
                 ));

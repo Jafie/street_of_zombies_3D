@@ -8,6 +8,7 @@ use super::{format_score, text_font, ACCENT_COLOR, SCORE_COLOR};
 use crate::bonus::{BonusRemaining, BonusSlot, BonusStatus};
 use crate::combat::{Health, Weapon};
 use crate::game::{GameAssets, GameSet};
+use crate::mobile::Device;
 use crate::player::Player;
 use crate::progression::{Difficulty, Score, DIFFICULTY_LEVELS};
 
@@ -16,6 +17,8 @@ const TOP_BAND_HEIGHT: f32 = 43.0;
 /// Height of the band at the bottom of the window in which the bonus is centered
 const BOTTOM_BAND_HEIGHT: f32 = 64.0;
 const BAR_SIDE_PADDING: f32 = 20.0;
+/// Space between the groups on a mobile device
+const MOBILE_GROUP_SPACING: f32 = 28.0;
 /// Thickness of the line between the scoreboard and the play area
 const BAR_BORDER_WIDTH: f32 = 2.0;
 /// Space between a caption and its value
@@ -83,7 +86,13 @@ struct ProgressFill;
 #[derive(Component)]
 struct BonusBadge;
 
-fn spawn_scoreboard_system(mut commands: Commands, assets: Res<GameAssets>) {
+fn spawn_scoreboard_system(mut commands: Commands, assets: Res<GameAssets>, device: Res<Device>) {
+    let (justify_content, column_gap) = match *device {
+        Device::Computer => (JustifyContent::SpaceBetween, Val::ZERO),
+        // Away from the sides, where the camera of a phone can hide a part of the screen
+        Device::Mobile => (JustifyContent::Center, Val::Px(MOBILE_GROUP_SPACING)),
+    };
+
     commands
         .spawn((
             Node {
@@ -94,7 +103,8 @@ fn spawn_scoreboard_system(mut commands: Commands, assets: Res<GameAssets>) {
                 height: Val::Px(TOP_BAND_HEIGHT),
                 padding: UiRect::horizontal(Val::Px(BAR_SIDE_PADDING)),
                 border: UiRect::bottom(Val::Px(BAR_BORDER_WIDTH)),
-                justify_content: JustifyContent::SpaceBetween,
+                justify_content,
+                column_gap,
                 align_items: AlignItems::Center,
                 ..Default::default()
             },

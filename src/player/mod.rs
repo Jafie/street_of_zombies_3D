@@ -1,9 +1,11 @@
 //! The character controlled by the player.
 
 mod input;
+mod touch;
 mod transformation;
 
 pub use input::FIRE_BUTTON;
+pub use touch::{TouchControls, STICK_CENTER, STICK_RADIUS};
 pub use transformation::{Transformation, GROWL, SPASMS};
 
 use bevy::prelude::*;
